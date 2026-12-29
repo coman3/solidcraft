@@ -34,18 +34,19 @@ Everything about it is on one page: **Preferences → AI**.
   the menu entry.
 - **Connect the last-used agent when SolidCraft starts** (off by default): each launch starts
   the agent you connected last (the default one if you never connected), in the background,
-  once SolidCraft has looked for the installed agents. The panel's header shows **Starting…**,
-  then **Ready**, or **Connection failed** with **Retry** in place of **Connect** (the agent is
+  once SolidCraft has looked for the installed agents. The panel shows **Starting…**,
+  then **Ready**, or **Connection failed** with **Retry** (the agent is
   missing, could not start, or ended while starting); the conversation says why. A design
   opened in place of the empty one SolidCraft starts with keeps the agent connected, as long
   as nothing was asked in that empty design's chat.
 - **Open the Assistant panel when SolidCraft starts** (off by default): the panel (or its own
   window) is shown at each launch.
-- **Keep one chat across design tabs** (off by default, under **Preferences → AI → Panel**): keep the same
-  Assistant conversation and connection when switching tabs, opening linked sub-assemblies, or editing in
-  place; tools always act on the active tab in front.
+- **Keep one chat across design tabs** is off by default under **Preferences → AI → Panel**.
+  Turn it on to keep the same conversation and connection when switching tabs, opening
+  linked sub-assemblies, or editing in place. [Choosing a design](#choosing-a-design)
+  explains where the agent works when it opens a tab.
 
-Neither applies when SolidCraft is started with `--control` for automation.
+The two startup options have no effect when SolidCraft starts with `--control` for automation.
 
 With AI features on, the panel opens from:
 
@@ -53,9 +54,13 @@ With AI features on, the panel opens from:
 - **Ctrl+Shift+A** (Cmd+Shift+A on a Mac), which also works from the chat's own text box;
 - **View settings** (the last button of the navigation bar under the view) → **Agent chat**.
 
-Nothing runs until you need it: SolidCraft looks for installed agents (a quick `--version`
-each, in the background) when the panel or the AI page first opens, and starts an agent only
-when you send a message or press **Connect** (or at launch, when you turned that on above).
+**Type a request and press Enter.** SolidCraft connects the selected agent and sends the
+first message as soon as it is ready. If the agent requires a sign-in, the panel shows the
+available methods. If startup fails, choose **Retry**.
+
+Opening the panel or the AI page checks for installed agents in the background. Opening
+the model menu can also request a fresh list of choices from the selected agent. That
+lookup runs without a prompt or a connection to the design.
 
 ## The panel
 
@@ -98,6 +103,9 @@ lists attachments by name and skips the draft, thoughts, plans and approval card
   The drag highlight shows the actual destination bounds. Drag the panel's header (the dotted grip and the title) to the other half of the
   window and let go. The side it would land on lights up while you drag. You can also pick
   **Left** or **Right** under Preferences → AI → Panel. SolidCraft remembers the side.
+- **Pin Assistant to the full right side** moves the panel to the right and fills the
+  available height beside the model. The view compass moves beside the panel. Click the
+  same button in the header again to release the pin.
 - **Width:** drag the panel's inner edge. SolidCraft remembers it.
 - **Its own window:** the pop-out button in the header (a window with an arrow) moves the chat
   into a window of its own, named after the design, which you can move anywhere, including
@@ -108,19 +116,27 @@ lists attachments by name and skips the draft, thoughts, plans and approval card
 - **Minimise** (the line in the header) folds the panel into a small floating strip (a side strip in the docked layout) that keeps the chat
   icon, the agent's state, and a count of anything waiting for your answer. Click the icon to
   unfold it. **Close** (×) hides the panel. Neither stops the agent; **Stop** does.
-- **The agent switcher** under the title picks the agent for this conversation; switching stops
-  the one running. When an ACP agent reports **configuration options** (including OpenCode V2),
-  a compact inline strip below it shows the agent's model, reasoning effort, mode, and any other
-  supported select options, each shown as **name · value**, wrapping when space is tight. Hover a selector for its full label and
-  description. Their names and choices come from the agent: not every model offers adjustable
-  reasoning effort. Changing the model can change or remove the effort choices. A selection is
-  shown as applied only after the agent reports it; a rejected change leaves the confirmed
-  selection in place and shows an error.
+
+### Choosing an agent and model
+
+Open the **model menu** beside the shield in the lower right of the message box.
+The button shows the current model or agent, with the reasoning effort when space
+allows. Hover over it for the full names.
+
+- The icons on the left switch agents. Hover over an icon for its name. Switching
+  disconnects the previous agent, so finish or stop its turn first. The plus adds an
+  agent, the plug opens the agent list and the gear opens AI preferences.
+- Choose a model in the list. Its icon and check mark identify the current selection.
+  The settings below the list include the options the agent offers, such as **Effort**,
+  **Service tier**, **Ultracode** and **Mode**. Setting one leaves the menu open.
+- Before your first message the menu uses previously reported choices while loading
+  updates. Choose **Refresh** to request another list. The agent confirms supported
+  settings when connecting. A change to the model can change the available options.
+  During a conversation, an ACP setting updates once the agent confirms the change.
 - **Service tier** shows the speed choices reported by the ACP agent. For endpoints configured
   with **Use OpenAI Responses API**, choose **Fast** or **Ultrafast**. OpenAI's hosted Chat
   Completions endpoint also offers **Fast**. The endpoint choice applies from the next turn.
-  Choose **Provider default** to use the endpoint's configured tier. A new chat starts with that
-  default. Availability depends on the model and account, and faster tiers can cost more.
+  Choose **Provider default** to use the endpoint’s configured tier. Availability depends on the model and account, and faster tiers can cost more.
   [OpenAI Fast mode](https://developers.openai.com/api/docs/guides/fast-mode) · [OpenAI Ultrafast mode](https://developers.openai.com/api/docs/guides/ultrafast-mode)
 - **Older agents and API endpoints** keep their model and mode drop-downs when they report those
   choices (an ACP agent's legacy model/mode lists, or an endpoint's `/models`). SolidCraft remembers
@@ -134,25 +150,50 @@ lists attachments by name and skips the draft, thoughts, plans and approval card
   with no provider named are listed under *Other*. An endpoint whose listing names its models
   `Vendor: Model` under ids `vendor/model` (OpenRouter) is grouped by vendor the same way; its rows
   read the model's name, and the id stays in the tooltip and in the search.
-- **Picking a model.** Every model picker opens on a search box over the list the agent or endpoint
-  gave at this connection: SolidCraft has no list of its own. The search covers ids, names and
+- **Picking a model.** The search box above the list filters the selected agent’s
+  models. Search covers ids, names and
   descriptions, and Enter takes the exact match or the first one shown. A model that isn't listed
-  can be typed: **Use custom: …** takes what is in the box, for an endpoint, an ACP agent with a
+  can also be typed after connecting. **Use custom…** takes what is in the box for an endpoint, an ACP agent with a
   model option, or an older agent that listed models. An endpoint takes it as it is and keeps it as
   its default model. An agent may refuse it: its model stays as it was and the chat says why. Only
   an endpoint keeps a typed model for the next session; an agent gets it back only if it then
   lists it. An endpoint that can't list its models (it has no such address, or refuses the key)
   still shows its configured model, and the popup says why there are no others.
-- **Reasoning effort is not permissions.** The agent's thinking setting does not change
-  SolidCraft's Ask / Edits / All approval policy. Reasoning options belong to the current session;
-  changing them here does not rewrite OpenCode's configuration or another OpenCode session.
+- Use the **shield** to set SolidCraft’s approval policy independently of reasoning effort.
+  The shield menu shows a check next to the active policy. Hover over the shield to check
+  the setting without opening the menu.
 
-Messages use right-aligned user bubbles and plain assistant text. Consecutive tool calls share
-an activity group: click a row to inspect its output; failed calls have an error tint. Approval
-cards retain the agent’s permission choices, and SolidCraft’s own approvals offer Deny, Always
-allow and Allow once. The composer’s permission menu uses the same Ask / Edits / All policy as
-Preferences, for the selected agent, and shows the actual changes used against the configured
-turn limit. Queue, Send now and Stop keep their existing behavior.
+If Claude Code offers a newer model than the menu lists, the ACP adapter may be
+using an older bundled copy of Claude Code. To use your installed copy, set
+`CLAUDE_CODE_EXECUTABLE` to the full path of your `claude` executable in the
+environment that launches SolidCraft. Reopen SolidCraft and choose **Refresh**
+in the model menu.
+
+### Following the work
+
+In an empty conversation, **Make a plate**, **Measure** and **Inspect** put an example
+request in the message box. Edit the dimensions or wording before you press Send.
+
+The toolbar inside the message box groups **Attach view**, **Attach selection** and
+**Save notes** next to **Pick context**. Hover over an icon to see its name. A highlighted
+icon means the option is on. The shield menu sets the agent's approval policy.
+
+When the agent provides a plan, its checklist counts completed steps. The current step
+stays above the conversation. Each SolidCraft call shows the tool icon, its status and
+the dimensions or targets the agent supplied. An extrusion that removes material uses
+the cut icon from History.
+
+- Click a group’s command count to expand it. While folded, the group shows recent icons
+  and keeps running, waiting and failed calls visible. Hover over an icon for its summary.
+- A batch lists the requested steps in order. A long preview keeps the final step visible
+  and counts any skipped rows. A failed step or rollback appears when the tool reports it.
+  Open **Details** to read or copy the original arguments and result.
+- In Ask mode, review the proposed command or batch in the approval card. SolidCraft
+  uses the request it received for this preview. The permission choices and turn limit
+  still come from your Assistant settings.
+- After the message, the changes card shows the design differences, including added,
+  edited and removed features and changed parameter values. Hover over a current feature
+  in Model view to highlight it, or choose **Show in model** to see the changes together.
 
 ## Files and pictures
 
@@ -231,9 +272,20 @@ file and folder by its path, up to 200 on one message, whatever their type:
   the chat declines any other read of its own (see [What it can't do](#what-it-cant-do)). Another
   coding agent reads with its own tools and asks as its own mode says.
 
-## Typing while the agent works
+## Choosing a design
 
-Each design tab has its own conversation, agent session, draft, attachments and queued messages.
+With two or more tabs open, use **Design** in the Assistant to switch between them.
+The button beside it toggles **Keep one chat across design tabs** between turns. Turning
+it on keeps the current conversation and disconnects agents in other tabs.
+
+For example, to make a print bed in a separate design, turn on **Keep one chat across
+design tabs** and turn off **Follow tabs opened by the Assistant** with the eye button
+in the header. Ask for the print bed. Your part stays in front while the agent works
+in the new tab. When the turn ends, choose the print bed under **Design** to inspect it,
+then select the part there to continue editing it in the same chat. Each design keeps
+its own undo history.
+
+With sharing off, each tab has its own conversation, agent session, draft, attachments and queued messages.
 A new tab starts with an empty chat and a session of its own; a sign-in the chat confirmed in one
 tab still counts in the others, so a new tab doesn't mark the agent as signed out. Switching to
 another tab keeps a running chat going in the background on its own design, and several tabs can
@@ -242,7 +294,7 @@ design, and returning shows its progress or completed reply. Only **Stop**, **Ne
 the design tab, or replacing the design stops a running turn. Closing a design closes its
 conversation. Conversations are kept only while the tabs remain open.
 
-When the agent itself creates a new design or opens a file, its conversation follows the new
+In this per-tab mode, when the agent creates a new design or opens a file, its conversation follows the new
 design and the same turn continues. Its completed changes stay in each design's own undo
 history. The original tab starts a fresh conversation if you return to it. Opening a file that
 is already in another tab returns an error instead of displacing that tab's conversation;
@@ -254,6 +306,8 @@ With **Follow tabs opened by the Assistant** off (Preferences → Assistant, or 
 the panel's header), a file the agent opens goes in a tab behind the one you are on, and the turn
 goes on with it there. The open's reply tells the agent so (`background: true` and a `note`):
 commands that need the design on screen, such as inserting a design, are refused in that tab.
+
+## Typing while the agent works
 
 The input stays enabled during a turn. **Enter** queues the message: it shows in the conversation
 as a **Queued** bubble that you can **Edit** or remove (×) until it is sent. Several queued
@@ -395,7 +449,7 @@ installing only `@agentclientprotocol/claude-agent-acp` and signing in from the 
 
 Install **Grok Build** and run `grok login` in a terminal to sign in with your Grok account.
 In SolidCraft, open **AI → Refresh**, select
-**XAI Grok**, then **Connect**. You can make it the default under
+**XAI Grok**, then send your first message. You can make it the default under
 **Preferences → AI → Agents**.
 
 SolidCraft reuses Grok Build's sign-in in `~/.grok/auth.json`; it checks only whether that file
@@ -562,18 +616,18 @@ load servers you configured for them:
   In a Model view, choose **Show in model** to highlight the features whose edits still match
   the Assistant's changes. **Hide highlight** clears the highlight. Closing Assistant,
   changing the design, switching tabs or undoing also clears it.
-- **Tool cards:** each tool call shows as a card with its state; click it to see what it returned.
+- [Tool cards](#following-the-work) show which commands the agent requested and what they returned.
 - **Formatted text:** the agent's answers show as Markdown: headings, lists, quotes, tables, code
   blocks (with **Copy**), bold, italic, `code` and links (web links only; each link is a button
   that opens it in your browser). A wide table scrolls sideways; one without the `|---|` line
   under its header, or with more than 200 rows or 2000 cells, shows as plain text. What you type, and the agent's thoughts, stay plain text.
-- **Attach view:** tick it to send a picture of the current view with your message, for agents
+- Turn on **Attach view** to send a picture of the current view with your message, for agents
   that take pictures. The picture is taken when the agent starts on the message and then shows as
   a small thumbnail under it. Hold the pointer over the thumbnail for a bigger preview that stays
   while you do; click it to open the viewer (the message's pictures one at a time, with **‹** and
   **›** or the arrow keys, closed with Esc or a click outside). A long message scrolls inside its
   box, so **Send** and the buttons beside it stay in view.
-- **Attach selection:** on by default (untick it for a message that should go without); it sends what is selected in the model with your message, so the
+- **Attach selection** is on by default. It sends what is selected in the model with your message, so the
   agent knows what "this edge" or "that feature" is. The box shows how many things are selected, counted as you clicked them (the two halves of a rim you clicked once are one).
   Faces and edges go with the names and numbers the agent's tools take and with their size and
   place (so they can be found again after an edit), features with their name and kind, bodies with
@@ -602,11 +656,11 @@ load servers you configured for them:
   reading order, and under it each numbered group with the faces, edges, features and bodies in
   it; what **Attach selection** adds is listed apart, as not placed in the message.
   **Cancel**, or **OK** with nothing picked, adds nothing.
-- **Save notes:** off by default, and a choice of each design. Ticked, each message that changes
+- **Save notes** is off by default for each design. With it on, each message that changes
   the design leaves a note in it: the time, the agent, your request (up to 500 characters) and
   the features and parameters the agent changed. The agent is also asked for its reason: one or
   two sentences on what it decided and why, which it writes into the same note. The notes are
-  saved in the design file, so whoever gets the file gets them too. Unticking stops the
+  saved in the design file, so whoever gets the file gets them too. Turning it off stops the
   automatic notes and keeps the old ones; a note you ask the agent for is still written. To take
   them out, open the menu (⋯) in the panel's header, choose **Delete saved notes** (there while
   the design has some, with their number), and save the design. It undoes as one step. The
@@ -622,9 +676,8 @@ Preferences → AI → **Custom instructions** holds your own text for the agent
 work, rules to keep to ("don't start a new design from the chat", "sketch on XZ with explicit
 plane vectors"). Every chat starts with it, after SolidCraft's own note about where the agent
 is, by the same route that note takes: the system prompt of an endpoint's requests, or the
-session an ACP agent opens. An agent that reads neither doesn't get it. A change applies from
-the next chat (**Connect** or **New chat**), not to the one running. Blank text adds nothing;
-at most 24000 characters are kept.
+session an ACP agent opens. An agent that reads neither doesn't get it. Changes apply to the
+next chat. SolidCraft keeps up to 24000 characters and skips blank instructions.
 
 They are for this chat only: an MCP client you run yourself keeps its own instruction files,
 and one text applies to every design.
