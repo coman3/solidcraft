@@ -731,22 +731,34 @@ pub fn paint(app: &SolveApp, ctx: &egui::Context) {
     }
     solidcraft_look::pointer::paint(&painter, p);
     if let Some((_, label, _)) = app.agent.job.as_ref().and_then(|job| job.stops.front()).filter(|(_, label, _)| !label.is_empty()) {
-        use crate::ui_kit::{Container, Surface};
-        let t = solidcraft_theme::Tokens::get();
-        Container::new(ctx, Surface::Popup)
-            .area(egui::Id::unique("sc_agent_command"))
-            .order(egui::Order::Debug)
-            .fixed_pos(p + vec2(15.0, 42.0))
-            .constrain(true)
-            .interactable(false)
-            .fade_in(false)
-            .show(ctx, |ui| {
-                let frame = Container::popup_frame(ui.style()).fill(t.overlay);
-                Container::show_backing(ui, frame, |ui| {
-                    ui.label(egui::RichText::new(solidcraft_ui_text::tr_label(label)).size(t.font_label).color(t.text));
-                });
-            });
+        paint_command(&painter, p, solidcraft_ui_text::tr_label(label));
     }
+}
+
+fn paint_command(painter: &egui::Painter, p: Pos2, label: &str) {
+    use crate::ui_kit::{Container, Surface};
+    let ctx = painter.ctx();
+    let t = solidcraft_theme::Tokens::get();
+    let frame = Container::popup_frame(&ctx.global_style()).fill(t.overlay);
+    let bounds = ctx.content_rect().shrink(t.space_4);
+    // The area remembers the previous command's size. Measure against the window so
+    // a short name like "Box" cannot force the next command into a column of letters.
+    let margin = frame.total_margin().sum();
+    let width = (bounds.width() - margin.x).max(1.0);
+    let text = painter.layout(label.into(), egui::FontId::proportional(t.font_label), t.text, width);
+    let size = text.size() + margin;
+    let below = egui::Rect::from_min_size(p + vec2(15.0, 42.0), size);
+    let at = if below.bottom() <= bounds.bottom() { below.min } else { egui::Align2::LEFT_BOTTOM.anchor_size(p + vec2(15.0, -t.space_6), size).min };
+    // Place this frame's rectangle ourselves. Area's constraint uses the old size too.
+    let at = at.clamp(bounds.min, (bounds.max - size).max(bounds.min));
+    Container::new(ctx, Surface::Popup)
+        .area(egui::Id::unique("sc_agent_command"))
+        .order(egui::Order::Debug)
+        .fixed_pos(at)
+        .constrain(false)
+        .interactable(false)
+        .fade_in(false)
+        .show(ctx, |ui| Container::show_backing(ui, frame, |ui| ui.label(text)));
 }
 
 #[cfg(test)]
@@ -857,6 +869,29 @@ mod tests {
         let (r, frames) = h.call_queued("engine.batch", json!({"commands": [{"command": "doc.open", "params": {"path": "x.solidcraft"}}]}));
         assert!(r["error"].as_str().is_some_and(|e| e.starts_with("engine.batch unavailable")), "{r}");
         assert!(frames <= 3, "{frames}");
+    }
+
+    #[test]
+    fn command_label_resizes_on_the_first_frame_of_each_tool() {
+        let ctx = crate::fonts::test_context();
+        let screen = egui::Rect::from_min_size(Pos2::ZERO, vec2(480.0, 320.0));
+        let show = |p, label: &str| {
+            let input = egui::RawInput { screen_rect: Some(screen), ..Default::default() };
+            ctx.run_ui(input, |ui| paint_command(ui.painter(), p, label)).drop_without_applying_deltas();
+            ctx.memory(|m| m.area_rect(egui::Id::unique("sc_agent_command"))).unwrap()
+        };
+        let toolbar = pos2(120.0, 60.0);
+        let short = show(toolbar, "Box");
+        let long = show(toolbar, "Rectangular Pattern");
+        assert!(long.width() > short.width() && long.height() == short.height(), "{short:?} → {long:?}");
+        assert_eq!(show(toolbar, "Box"), short);
+
+        let corner = screen.right_bottom() - vec2(8.0, 8.0);
+        let edge = show(corner, "Rectangular Pattern");
+        assert_eq!(edge.size(), long.size());
+        assert!(screen.contains_rect(edge) && edge.bottom() < corner.y, "{edge:?}");
+        let wrapped = show(toolbar, &"Rectangular Pattern ".repeat(8));
+        assert!(screen.contains_rect(wrapped) && wrapped.height() > long.height(), "{wrapped:?}");
     }
 
     #[test]
