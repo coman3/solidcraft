@@ -486,6 +486,30 @@ pub fn assistant_composer_footer<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R)
     )
 }
 
+/// An editable example in the empty Assistant. Its full request remains
+/// accessible by pointer and keyboard even when the preview is elided.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn assistant_example(ui: &mut Ui, icon: &str, title: &str, request: &str) -> Response {
+    let t = Tokens::get();
+    let width = ui.available_width().max(0.0);
+    let (rect, response) = ui.allocate_exact_size(vec2(width, t.space_24 * 2.0), egui::Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), title));
+    if ui.is_rect_visible(rect) {
+        let hot = response.hovered() || response.has_focus();
+        let stroke = if hot { egui::Stroke::new(1.0, t.form_primary) } else { t.control_border_stroke(t.dialog_rule) };
+        ui.painter().rect(rect, t.radius_lg, if hot { t.accent_soft } else { t.control_fill }, stroke, egui::StrokeKind::Inside);
+        let center = egui::pos2(rect.left() + t.space_24, rect.center().y);
+        crate::icons::paint_icon(ui.painter(), egui::Rect::from_center_size(center, egui::Vec2::splat(t.space_24)), icon, 1.0);
+        let start = rect.left() + t.space_24 + t.space_16 + t.space_4;
+        let end = rect.right() - t.space_24;
+        let area = |y| egui::Rect::from_min_size(egui::pos2(start, y), vec2((end - start).max(0.0), t.space_16));
+        super::text::paint_text(ui, area(rect.center().y - t.space_16), title, crate::type_face::semibold(t.font_label), t.form_ink, false);
+        super::text::paint_text(ui, area(rect.center().y), request, egui::FontId::proportional(t.font_small), t.form_dim, false);
+        crate::disclosure(ui.painter(), egui::pos2(rect.right() - t.space_14, rect.center().y), false, t.form_dim);
+    }
+    response.on_hover_cursor(egui::CursorIcon::PointingHand).backing_on_hover_text(request)
+}
+
 /// Centred setup copy and caller-supplied action, bounded to a readable 300 pt column.
 #[cfg(any(not(target_arch = "wasm32"), test))]
 pub fn assistant_empty<R>(ui: &mut Ui, title: &str, body: &str, add: impl FnOnce(&mut Ui) -> R) -> R {

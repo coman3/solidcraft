@@ -7,8 +7,15 @@
     "ui.agent_activity_added": "Added",
     "ui.agent_activity_edited": "Edited",
     "ui.agent_activity_removed": "Removed",
+    "ui.agent_activity_plate": "Make a plate",
+    "ui.agent_activity_measure": "Measure",
+    "ui.agent_activity_inspect": "Inspect",
+    "ui.agent_activity_plate_prompt": "Make an 80 × 50 × 8 mm plate with a 6 mm radius on each corner.",
+    "ui.agent_activity_measure_prompt": "Measure the overall dimensions and volume of the current design.",
+    "ui.agent_activity_inspect_prompt": "Check the current design for errors and explain what you find before making any changes.",
     "ui.agent_activity_pin": "Pin Assistant to the full right side",
-    "ui.agent_activity_unpin": "Release the full-height pin"
+    "ui.agent_activity_unpin": "Release the full-height pin",
+    "ui.agent_activity_welcome": "What would you like to make?"
   },
   "de": {
     "ui.agent_activity_plan": "Plan",
@@ -18,8 +25,15 @@
     "ui.agent_activity_added": "Hinzugefügt",
     "ui.agent_activity_edited": "Bearbeitet",
     "ui.agent_activity_removed": "Entfernt",
+    "ui.agent_activity_plate": "Platte erstellen",
+    "ui.agent_activity_measure": "Messen",
+    "ui.agent_activity_inspect": "Prüfen",
+    "ui.agent_activity_plate_prompt": "Erstelle eine 80 × 50 × 8 mm große Platte mit 6 mm Radius an jeder Ecke.",
+    "ui.agent_activity_measure_prompt": "Miss die Gesamtabmessungen und das Volumen der aktuellen Konstruktion.",
+    "ui.agent_activity_inspect_prompt": "Prüfe die aktuelle Konstruktion auf Fehler und erkläre die Ergebnisse vor jeder Änderung.",
     "ui.agent_activity_pin": "Assistent rechts in voller Höhe anheften",
-    "ui.agent_activity_unpin": "Anheftung lösen"
+    "ui.agent_activity_unpin": "Anheftung lösen",
+    "ui.agent_activity_welcome": "Was möchtest du erstellen?"
   },
   "ja": {
     "ui.agent_activity_plan": "計画",
@@ -29,8 +43,15 @@
     "ui.agent_activity_added": "追加",
     "ui.agent_activity_edited": "編集",
     "ui.agent_activity_removed": "削除",
+    "ui.agent_activity_plate": "プレートを作成",
+    "ui.agent_activity_measure": "測定",
+    "ui.agent_activity_inspect": "検査",
+    "ui.agent_activity_plate_prompt": "寸法が 80 × 50 × 8 mm、各コーナーの半径が 6 mm のプレートを作成してください。",
+    "ui.agent_activity_measure_prompt": "現在の設計の外形寸法と体積を測定してください。",
+    "ui.agent_activity_inspect_prompt": "現在の設計にエラーがないか確認し、変更を加える前に結果を説明してください。",
     "ui.agent_activity_pin": "アシスタントを右側いっぱいに固定",
-    "ui.agent_activity_unpin": "右側の固定を解除"
+    "ui.agent_activity_unpin": "右側の固定を解除",
+    "ui.agent_activity_welcome": "何を作りますか？"
   },
   "ko": {
     "ui.agent_activity_plan": "계획",
@@ -40,8 +61,15 @@
     "ui.agent_activity_added": "추가됨",
     "ui.agent_activity_edited": "편집됨",
     "ui.agent_activity_removed": "제거됨",
+    "ui.agent_activity_plate": "판 만들기",
+    "ui.agent_activity_measure": "측정",
+    "ui.agent_activity_inspect": "검사",
+    "ui.agent_activity_plate_prompt": "모서리 반경이 6 mm인 80 × 50 × 8 mm 판을 만들어 주세요.",
+    "ui.agent_activity_measure_prompt": "현재 설계의 전체 치수와 부피를 측정해 주세요.",
+    "ui.agent_activity_inspect_prompt": "현재 설계에 오류가 있는지 확인하고 변경하기 전에 결과를 설명해 주세요.",
     "ui.agent_activity_pin": "오른쪽 전체 높이에 도우미 고정",
-    "ui.agent_activity_unpin": "전체 높이 고정 해제"
+    "ui.agent_activity_unpin": "전체 높이 고정 해제",
+    "ui.agent_activity_welcome": "무엇을 만들까요?"
   },
   "zh": {
     "ui.agent_activity_plan": "计划",
@@ -51,8 +79,15 @@
     "ui.agent_activity_added": "已添加",
     "ui.agent_activity_edited": "已编辑",
     "ui.agent_activity_removed": "已移除",
+    "ui.agent_activity_plate": "创建平板",
+    "ui.agent_activity_measure": "测量",
+    "ui.agent_activity_inspect": "检查",
+    "ui.agent_activity_plate_prompt": "创建一块 80 × 50 × 8 mm 的平板，四角圆角半径为 6 mm。",
+    "ui.agent_activity_measure_prompt": "测量当前设计的总体尺寸和体积。",
+    "ui.agent_activity_inspect_prompt": "检查当前设计是否有错误，在做任何更改前说明检查结果。",
     "ui.agent_activity_pin": "将助手固定在右侧并占满高度",
-    "ui.agent_activity_unpin": "取消全高固定"
+    "ui.agent_activity_unpin": "取消全高固定",
+    "ui.agent_activity_welcome": "想要设计什么？"
   },
   "ar": {
     "ui.agent_activity_plan": "الخطة",
@@ -62,8 +97,15 @@
     "ui.agent_activity_added": "أُضيف",
     "ui.agent_activity_edited": "عُدّل",
     "ui.agent_activity_removed": "أُزيل",
+    "ui.agent_activity_plate": "إنشاء لوحة",
+    "ui.agent_activity_measure": "قياس",
+    "ui.agent_activity_inspect": "فحص",
+    "ui.agent_activity_plate_prompt": "أنشئ لوحة بأبعاد 80 × 50 × 8 مم مع تدوير كل زاوية بنصف قطر 6 مم.",
+    "ui.agent_activity_measure_prompt": "قس الأبعاد الكلية وحجم التصميم الحالي.",
+    "ui.agent_activity_inspect_prompt": "افحص التصميم الحالي بحثًا عن أخطاء واشرح النتائج قبل إجراء أي تغييرات.",
     "ui.agent_activity_pin": "تثبيت المساعد على اليمين بكامل الارتفاع",
-    "ui.agent_activity_unpin": "إلغاء التثبيت بكامل الارتفاع"
+    "ui.agent_activity_unpin": "إلغاء التثبيت بكامل الارتفاع",
+    "ui.agent_activity_welcome": "ماذا تريد أن تصنع؟"
   },
   "he": {
     "ui.agent_activity_plan": "תוכנית",
@@ -73,8 +115,15 @@
     "ui.agent_activity_added": "נוסף",
     "ui.agent_activity_edited": "נערך",
     "ui.agent_activity_removed": "הוסר",
+    "ui.agent_activity_plate": "יצירת לוח",
+    "ui.agent_activity_measure": "מדידה",
+    "ui.agent_activity_inspect": "בדיקה",
+    "ui.agent_activity_plate_prompt": "צור לוח בגודל 80 × 50 × 8 מ״מ עם רדיוס של 6 מ״מ בכל פינה.",
+    "ui.agent_activity_measure_prompt": "מדוד את המידות הכוללות ואת הנפח של התכנון הנוכחי.",
+    "ui.agent_activity_inspect_prompt": "בדוק אם יש שגיאות בתכנון הנוכחי והסבר את הממצאים לפני ביצוע שינויים.",
     "ui.agent_activity_pin": "הצמדת העוזר לימין לכל הגובה",
-    "ui.agent_activity_unpin": "ביטול ההצמדה לכל הגובה"
+    "ui.agent_activity_unpin": "ביטול ההצמדה לכל הגובה",
+    "ui.agent_activity_welcome": "מה תרצו ליצור?"
   },
   "vi": {
     "ui.agent_activity_plan": "Kế hoạch",
@@ -84,7 +133,14 @@
     "ui.agent_activity_added": "Đã thêm",
     "ui.agent_activity_edited": "Đã sửa",
     "ui.agent_activity_removed": "Đã xóa",
+    "ui.agent_activity_plate": "Tạo tấm",
+    "ui.agent_activity_measure": "Đo",
+    "ui.agent_activity_inspect": "Kiểm tra",
+    "ui.agent_activity_plate_prompt": "Tạo tấm 80 × 50 × 8 mm với bán kính bo góc 6 mm ở mỗi góc.",
+    "ui.agent_activity_measure_prompt": "Đo kích thước tổng thể và thể tích của thiết kế hiện tại.",
+    "ui.agent_activity_inspect_prompt": "Kiểm tra lỗi trong thiết kế hiện tại và giải thích kết quả trước khi thay đổi.",
     "ui.agent_activity_pin": "Ghim trợ lý bên phải theo chiều cao đầy đủ",
-    "ui.agent_activity_unpin": "Bỏ ghim toàn chiều cao"
+    "ui.agent_activity_unpin": "Bỏ ghim toàn chiều cao",
+    "ui.agent_activity_welcome": "Bạn muốn tạo gì?"
   }
 }

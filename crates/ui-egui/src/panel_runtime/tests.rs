@@ -16111,7 +16111,8 @@ fn production_render_panels_reopen_independently_with_existing_controls() {
 #[test]
 fn production_short_render_assistant_keeps_conversation_above_the_pinned_composer() {
     let mut h = production_content_harness(false, true);
-    h.call("ui.resize", serde_json::json!({"width":1600,"height":480}));
+    // Model configuration now lives in the composer menu, freeing one row of vertical space.
+    h.call("ui.resize", serde_json::json!({"width":1600,"height":448}));
     h.app.ui.tab = "RENDER".into();
     for draft in [String::new(), "Retained panel draft\n".repeat(40)] {
         h.app.agent_chat.input = draft.clone();

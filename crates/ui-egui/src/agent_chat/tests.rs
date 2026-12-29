@@ -5293,10 +5293,10 @@ fn the_control_channel_sends_an_unlisted_model_where_it_can_go() {
     assert!(script.calls().is_empty());
 }
 
-/// The header's picker on an agent that lists models: it searches, a row chooses, and what was typed
+/// The composer picker on an agent that lists models: it searches, a row chooses, and what was typed
 /// can be chosen too. The control and the popup stay in a narrow chat's window.
 #[test]
-fn the_header_model_picker_searches_and_takes_a_typed_model() {
+fn the_composer_model_picker_searches_and_takes_a_typed_model() {
     use solidcraft_ui_registry::{handle_at, rect_of};
     let mut h = narrow_chat();
     let script = Script::default();
@@ -5343,7 +5343,7 @@ fn the_header_model_picker_searches_and_takes_a_typed_model() {
 /// The picker on an agent with a model option goes by the same names. A row and a typed model both
 /// go through the option, and other options stay plain dropdowns.
 #[test]
-fn the_header_model_option_searches_and_takes_a_typed_model() {
+fn the_composer_model_option_searches_and_takes_a_typed_model() {
     use solidcraft_ui_registry::handle_at;
     let mut h = narrow_chat();
     let script = Script::default();
@@ -5382,7 +5382,7 @@ fn the_header_model_option_searches_and_takes_a_typed_model() {
 /// Nothing typed can be chosen where it could not be sent, and the reason a listing failed shows
 /// in the popup.
 #[test]
-fn the_header_model_picker_offers_no_typed_model_it_cannot_send_and_shows_why_listing_failed() {
+fn the_composer_model_picker_offers_no_typed_model_it_cannot_send_and_shows_why_listing_failed() {
     use solidcraft_ui_registry::handle_at;
     let mut h = narrow_chat();
     h.app.agent_chat.state = Some(State::Ready);
@@ -7642,7 +7642,7 @@ fn the_picker_puts_a_pill_into_the_text_where_the_caret_is() {
     let sels = box_selection(&mut h.app);
     h.app.agent_chat.input = "make to match".into();
     h.frames(3);
-    let [x, y] = h.widget("Pick context").expect("the button is there");
+    let egui::Pos2 { x, y } = solidcraft_ui_registry::handle_at("agent_chat:pick_context").expect("the button is there even when icon-only");
     h.call("ui.click", json!({"x": x, "y": y}));
     h.frames(3);
     assert!(matches!(h.app.dialog.as_ref().map(|d| &d.kind), Some(crate::dialogs::Kind::ChatContext)), "the picker opened");
@@ -8776,6 +8776,22 @@ fn a_streamed_batch_keeps_its_final_cut_and_shows_a_confirmed_rollback() {
     assert!(row.left() >= area.left() && row.right() <= area.right(), "{row:?} vs {area:?}");
 }
 
+#[test]
+fn a_starter_fills_an_editable_draft_without_sending_or_replacing_it() {
+    let mut h = narrow_chat();
+    h.app.preferences.agents.push(agents::AgentConfig { id: "demo".into(), name: "Demo".into(), ..Default::default() });
+    h.app.agent_chat.picking = Some(false);
+    h.app.agent_chat.state = Some(State::Ready);
+    let script = Script::default();
+    h.app.agent_chat.backend = Some(Box::new(script.clone()));
+    h.frames(3);
+    h.step(&json!({"click":{"handle":"agent_chat:example:box"}})).unwrap();
+    h.frames(3);
+    assert_eq!(h.app.agent_chat.input, tr!("ui.agent_activity_plate_prompt"));
+    assert!(h.app.agent_chat.items.is_empty() && script.calls().is_empty());
+    assert!(solidcraft_ui_registry::handle_at("agent_chat:example:inspect").is_none());
+}
+
 /// The card's title is the summary; the raw arguments and result wait behind Details until it is
 /// opened. A call with no words keeps its title.
 #[test]
@@ -9351,6 +9367,28 @@ fn shared_assistant_harness() -> (crate::scenario::Harness, Script) {
 }
 
 #[test]
+fn assistant_design_picker_returns_to_the_original_with_the_same_conversation() {
+    let (mut h, script) = shared_assistant_harness();
+    h.app.preferences.agent_shared_session = true;
+    h.app.preferences.agent_follow_opened_tabs = false;
+    h.app.session.doc_mut().name = "Bracket".into();
+    let source = h.app.session.document_id.clone();
+    let mut plate = solidcraft_engine_app::session();
+    plate.doc_mut().name = "Build plate".into();
+    crate::documents::open_tab(&mut h.app, plate).unwrap();
+    h.frames(5);
+    assert_eq!(h.app.docs.active, 1);
+    h.step(&json!({"click":{"handle":"agent_chat:design"}})).unwrap();
+    h.frames(3);
+    h.step(&json!({"click":{"handle":"agent_chat:design:0"}})).unwrap();
+    h.frames(4);
+    assert_eq!(h.app.session.document_id, source);
+    assert!(h.app.agent_chat.items.iter().any(|item| matches!(item, Item::Agent {text,..} if text=="A retained conversation")));
+    assert_eq!(h.app.agent_chat.input, "Retained responsive composer draft");
+    assert!(script.calls().is_empty());
+}
+
+#[test]
 fn add_agent_copies_an_install_command_without_interrupting_the_chat() {
     use solidcraft_ui_registry::handle_at;
 
@@ -9695,9 +9733,9 @@ fn shared_assistant_header_uses_live_status_and_one_click_starts_one_new_chat() 
     h.call("ui.scroll", json!({"x":providers.center().x,"y":providers.center().y,"delta":-900}));
     h.frames(30);
     let providers = solidcraft_ui_registry::rect_of("agent_chat:providers").unwrap();
-    let switcher = solidcraft_ui_registry::rect_of("agent_chat:switcher").unwrap();
+    let first_provider = solidcraft_ui_registry::handle_at("agent_chat:pick:review-0").unwrap();
     assert!(
-        switcher.bottom() < providers.top() - solidcraft_theme::Tokens::get().control_height * 4.0,
+        first_provider.y < providers.top() - solidcraft_theme::Tokens::get().control_height * 4.0,
         "the real provider scroller is far from its top before New Chat"
     );
     assert!(script.calls().is_empty(), "scrolling the deterministic provider list starts no agent");

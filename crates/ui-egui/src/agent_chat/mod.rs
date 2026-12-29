@@ -972,6 +972,11 @@ pub struct AgentChat {
     pub control_starter: Option<ControlStarter>,
     /// The picker is unfolded (it folds to one line once an agent is connected).
     picking: Option<bool>,
+    /// The model popup belongs to this conversation. Each opening gets fresh search state.
+    picker_open: bool,
+    picker_epoch: u64,
+    /// The selection reported by each catalogue lookup. A saved user choice takes precedence.
+    picker_defaults: HashMap<String, String>,
     /// This launch connects the agent started last once the installed agents are known ([`begin`]).
     connect_at_start: bool,
     #[cfg(not(target_arch = "wasm32"))]
@@ -2297,6 +2302,26 @@ fn start_model_probe(entry: &agents::Entry, services: &crate::Services, ctx: &eg
     }
 }
 
+/// An explicit look at an idle agent's picker can update its cached catalogue.
+/// This short metadata request has no bridge, no prompt and no conversation backend.
+#[cfg(not(target_arch = "wasm32"))]
+fn refresh_picker_models(app: &mut SolveApp, ctx: &egui::Context) {
+    if app.agent_chat.state().running() || app.agent_chat.active_model_probe.is_some() {
+        return;
+    }
+    let Some(entry) = agents::current(app) else { return };
+    if let Some(backend) = start_model_probe(&entry, &app.services, ctx) {
+        app.agent_chat.active_model_probe = Some(ModelProbe {
+            agent_id: entry.id,
+            is_acp: !entry.kind.is_api(),
+            backend,
+            started: std::time::Instant::now(),
+            models_cached_at: None,
+            configs_cached: entry.kind.is_api(),
+        });
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn poll_model_probes(app: &mut SolveApp, ctx: &egui::Context) {
     const PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
@@ -2308,7 +2333,8 @@ fn poll_model_probes(app: &mut SolveApp, ctx: &egui::Context) {
         let mut done = probe.started.elapsed() >= PROBE_TIMEOUT;
         for event in probe.backend.poll() {
             match event {
-                Event::Models { available, .. } if !available.is_empty() => {
+                Event::Models { available, current } if !available.is_empty() => {
+                    app.agent_chat.picker_defaults.insert(probe.agent_id.clone(), current);
                     cache_models_for(&mut app.preferences, &probe.agent_id, &available);
                     probe.models_cached_at.get_or_insert_with(std::time::Instant::now);
                     if !probe.is_acp {
@@ -2332,6 +2358,7 @@ fn poll_model_probes(app: &mut SolveApp, ctx: &egui::Context) {
                             .iter()
                             .map(|o| acp::ModelInfo { id: o.value.clone(), name: o.name.clone(), description: o.description.clone() })
                             .collect();
+                        app.agent_chat.picker_defaults.insert(probe.agent_id.clone(), model_opt.current_value.clone());
                         cache_models_for(&mut app.preferences, &probe.agent_id, &models);
                         probe.models_cached_at.get_or_insert_with(std::time::Instant::now);
                     }
