@@ -10797,6 +10797,23 @@ fn document_argument_targets_remote_calls_and_guards_headless() {
     assert_ne!(ok["result"]["isError"], true, "{ok}");
 }
 
+#[test]
+fn in_app_assistant_leaves_implicit_design_choices_to_the_current_turn() {
+    solidcraft_engine_app::install();
+    let (addr, _) = scripted_app(|req| match (req["method"].as_str(), req["params"]["command"].as_str()) {
+        (Some("mcp.options"), _) => json!({"ok": true, "result": {"in_app_assistant": true}}),
+        (Some("engine.execute"), Some("file.new" | "document.activate")) => json!({"ok": true, "result": {"document_id": "build-plate"}}),
+        (Some("engine.execute"), Some("file.save")) => json!({"ok": true, "result": {"target": req["params"]["document"]}}),
+        _ => json!({"ok": true, "result": {}}),
+    });
+    let mut server = Server::new(Box::new(crate::Remote::new(&addr, None)));
+    tool(&mut server, "new_design", json!({"new_tab": true}));
+    assert_eq!(tool(&mut server, "save", json!({"path": "part.sc"})), json!({"target": null}));
+    tool(&mut server, "execute", json!({"command": "document.activate", "params": {"document_id": "build-plate"}}));
+    assert_eq!(tool(&mut server, "save", json!({"path": "part.sc"})), json!({"target": null}));
+    assert_eq!(tool(&mut server, "save", json!({"document": "build-plate"}))["target"], "build-plate");
+}
+
 /// Several clients bridged to one window (#27584): a call that names no `document` acts on the tab
 /// this client last created or showed by its id, not on a tab another client showed since; when
 /// that tab is closed the call is refused instead of acting on another design.

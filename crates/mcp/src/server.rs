@@ -680,8 +680,8 @@ struct Agent {
     /// `None` (the client's calls act on the tab shown, as before) until then, and after a turn
     /// to a tab the reply does not name.
     own_document: Option<String>,
-    /// Whether this server serves one client, so a tab can be its own. Off while it serves HTTP:
-    /// its clients share this one session, and one client's tab would steer another's calls.
+    /// A standalone client can keep its own tab. HTTP clients share a session, and the
+    /// in-app Assistant routes each turn to a tab in the window itself.
     own_tabs: bool,
     /// Optional push sink invoked immediately when a server-to-client notification is emitted.
     notification_sink: Option<NotificationSink>,
@@ -813,7 +813,14 @@ impl Agent {
         {
             self.app_options = Some(reply.as_ref().map(Options::from_app).unwrap_or_default());
         }
-        self.options.or(self.app_options.unwrap_or_default())
+        let options = self.options.or(self.app_options.unwrap_or_default());
+        if options.in_app_assistant {
+            // The app follows any tab opened within a turn and chooses the next turn's
+            // target from the design in view. A session-wide default would override it.
+            self.own_tabs = false;
+            self.own_document = None;
+        }
+        options
     }
 
     /// Replace the active MCP mode in memory with Conjure mode (or standard mode when `enable` is
