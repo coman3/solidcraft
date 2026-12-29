@@ -13,6 +13,8 @@ macro_rules! assistant_preferences {
             /// design's folder, the recovery folder and the server's scratch folder are in reach.
             agent_allowed_paths: Vec<String> = Vec::new(), PAGE_ASSISTANT;
             agent_chat_open_at_start: bool = false, PAGE_ASSISTANT;
+            /// Give the Assistant the whole right column. The compass moves beside it.
+            agent_chat_pin_right: bool = true, PAGE_ASSISTANT;
             /// Whether the chat is in its own window instead of the side panel, and that window's place
             /// and size as the system last reported them (`[x, y, width, height]`, points; `x` can be
             /// negative or past the main screen when the window sits on another one).

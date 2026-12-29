@@ -18259,6 +18259,32 @@ fn designs_replaced_in_their_tab_keep_their_panels() {
 }
 
 #[test]
+fn assistant_right_pin_gives_the_column_the_corner_and_releases_it() {
+    let mut h = production_content_harness(false, true);
+    h.app.preferences.agent_chat_pin_right = false;
+    h.app.preferences.navigator_position = crate::prefs::NavigatorPosition::TopRight;
+    super::production::place_assistant(&mut h.app, Some(Zone::Right), Some(380.0), Some(false)).unwrap();
+    settle_panels(&mut h);
+    let original = egui_rect(app_card(&h, "assistant").outer);
+    for expected in [true, false] {
+        h.app.panel_content_action(&id("assistant"), &ControlId::new("pin-right").unwrap()).unwrap();
+        super::production::drain_production_actions(&mut h.app).unwrap();
+        settle_panels(&mut h);
+        h.frames(30);
+        assert_eq!(production::assistant_pinned_right(&h.app), expected);
+        let card = egui_rect(app_card(&h, "assistant").outer);
+        let capacity = h.app.universal_panel_frame().unwrap().layout.capacity;
+        if expected {
+            assert!((card.top() - capacity.origin.y).abs() < 1.0, "{card:?} in {capacity:?}");
+            assert!(card.height() > original.height(), "{card:?} vs {original:?}");
+            assert!(app_axis(&h).right() <= card.left(), "navigator beside the pinned column");
+        } else {
+            assert!((card.top() - original.top()).abs() < 1.0, "{card:?} vs {original:?}");
+        }
+    }
+}
+
+#[test]
 fn assistant_header_follow_opened_tabs_toggles_pref_and_pressed_state() {
     let mut h = production_content_harness(false, true);
     assert!(h.app.preferences.agent_follow_opened_tabs, "defaults to true");

@@ -1,0 +1,34 @@
+{
+  "en": {
+    "ui.agent_activity_pin": "Pin Assistant to the full right side",
+    "ui.agent_activity_unpin": "Release the full-height pin"
+  },
+  "de": {
+    "ui.agent_activity_pin": "Assistent rechts in voller Höhe anheften",
+    "ui.agent_activity_unpin": "Anheftung lösen"
+  },
+  "ja": {
+    "ui.agent_activity_pin": "アシスタントを右側いっぱいに固定",
+    "ui.agent_activity_unpin": "右側の固定を解除"
+  },
+  "ko": {
+    "ui.agent_activity_pin": "오른쪽 전체 높이에 도우미 고정",
+    "ui.agent_activity_unpin": "전체 높이 고정 해제"
+  },
+  "zh": {
+    "ui.agent_activity_pin": "将助手固定在右侧并占满高度",
+    "ui.agent_activity_unpin": "取消全高固定"
+  },
+  "ar": {
+    "ui.agent_activity_pin": "تثبيت المساعد على اليمين بكامل الارتفاع",
+    "ui.agent_activity_unpin": "إلغاء التثبيت بكامل الارتفاع"
+  },
+  "he": {
+    "ui.agent_activity_pin": "הצמדת העוזר לימין לכל הגובה",
+    "ui.agent_activity_unpin": "ביטול ההצמדה לכל הגובה"
+  },
+  "vi": {
+    "ui.agent_activity_pin": "Ghim trợ lý bên phải theo chiều cao đầy đủ",
+    "ui.agent_activity_unpin": "Bỏ ghim toàn chiều cao"
+  }
+}

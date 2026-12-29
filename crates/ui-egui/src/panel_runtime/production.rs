@@ -253,6 +253,7 @@ impl Product {
                 entries
             }
             Self::Assistant => vec![
+                ("pin-right", "ui.agent_activity_pin", "panel_dock_right"),
                 ("follow-opened-tabs", "ui.agent_follow_opened_tabs_tip", "eye"),
                 ("new-chat", "ui.agent_chat_new", "new"),
                 #[cfg(not(target_arch = "wasm32"))]
@@ -343,8 +344,12 @@ impl Product {
                 .filter(|action| action.id.0 != DELETE_NOTES || !app.session.doc.design_notes.entries.is_empty())
                 .map(|action| {
                     let follow_action = action.id.0 == "follow-opened-tabs";
+                    let pin = action.id.0 == "pin-right";
+                    let pinned = pin && assistant_pinned_right(app);
                     let label_key = if follow_action && !app.preferences.agent_follow_opened_tabs {
                         "ui.agent_follow_opened_tabs_off_tip"
+                    } else if pinned {
+                        "ui.agent_activity_unpin"
                     } else {
                         action.label_key.as_str()
                     };
@@ -361,7 +366,7 @@ impl Product {
                         id: action.id,
                         enabled,
                         disabled_reason: (!enabled).then(|| tr!("ui.agent_chat_export_empty").into()),
-                        pressed: follow_action.then_some(app.preferences.agent_follow_opened_tabs),
+                        pressed: if pin { Some(pinned) } else { follow_action.then_some(app.preferences.agent_follow_opened_tabs) },
                     }
                 })
                 .collect(),
@@ -768,6 +773,13 @@ pub(crate) fn drain_production_actions(app: &mut crate::SolveApp) -> PanelResult
                 }
             }
             Product::Assistant => match action.action.0.as_str() {
+                "pin-right" => {
+                    let pin = !assistant_pinned_right(app);
+                    if pin {
+                        place_assistant(app, Some(Zone::Right), None, Some(false))?;
+                    }
+                    app.preferences.agent_chat_pin_right = pin;
+                }
                 "follow-opened-tabs" => {
                     app.preferences.agent_follow_opened_tabs = !app.preferences.agent_follow_opened_tabs;
                 }
@@ -1811,11 +1823,27 @@ impl PanelController for ProductionController {
 /// their content.
 fn panel_fills(app: &crate::SolveApp, product: Product) -> bool {
     match product {
+        Product::Assistant => assistant_pinned_right(app),
         Product::Browser => crate::browser::holds_compact_history(app),
         Product::PartsLibrary => docked_at_side(app, product),
         Product::SketchOptions => crate::environment::card_env(app).is_some_and(|env| env.card_fills_column()) && docked_at_side(app, product),
         _ => false,
     }
+}
+
+/// A hidden tab or a collapsed panel must not displace the navigator.
+pub(super) fn assistant_pinned_right(app: &crate::SolveApp) -> bool {
+    if !app.preferences.agent_chat_pin_right || !app.agent_chat.open || !Product::Assistant.available(app) {
+        return false;
+    }
+    let id = InstanceId(Product::Assistant.id().into());
+    app.panel_runtime().is_some_and(|runtime| {
+        runtime
+            .layout()
+            .layout()
+            .containing(&id)
+            .is_ok_and(|section| section.active == id && !section.collapsed && section.location.zone() == Zone::Right)
+    })
 }
 
 /// Read from the runtime's committed layout, not the host frame being built, so a frame never depends on

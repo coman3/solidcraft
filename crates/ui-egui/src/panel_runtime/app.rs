@@ -1880,7 +1880,11 @@ impl crate::SolveApp {
         let force_opaque = self.services.reduce_transparency.as_ref().and_then(|read| read(true)) == Some(true);
         let direction = crate::i18n::panel_direction(&self.preferences.language);
         let shortcuts = crate::keymap::panel_shortcuts(self);
-        let axis_home = crate::viewport::axis_home(self, ui.ctx(), render_domain, &chrome);
+        // When both ask for the same corner the pinned column gets it. The viewport
+        // already positions its navigator within the remaining unobstructed space.
+        let beside_assistant = super::production::assistant_pinned_right(self)
+            && self.preferences.navigator_position.is_left() == (direction == solidcraft_engine::panels::Direction::Rtl);
+        let axis_home = if beside_assistant { None } else { crate::viewport::axis_home(self, ui.ctx(), render_domain, &chrome) };
         if visible {
             self.shell.cards = cards;
             self.shell.status_bar = status_bar;
