@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <title>Mode</title>
+  <path d="M8 18L17 18M31 18L56 18M8 46L33 46M47 46L56 46M31 18A7 7 0 1 1 17 18A7 7 0 1 1 31 18M47 46A7 7 0 1 1 33 46A7 7 0 1 1 47 46" fill="none" stroke="currentColor" stroke-width="5.6" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

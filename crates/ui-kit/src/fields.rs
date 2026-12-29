@@ -1251,6 +1251,164 @@ pub enum Picked {
     Custom(String),
 }
 
+/// A two-line dropdown for controls whose name and selected value must both stay visible.
+/// Keeps the native combo's focus, keyboard interaction, popup placement and scroll behaviour.
+pub struct Selector<'a> {
+    pub label: &'a str,
+    pub value: &'a str,
+    pub icon: SearchIcon<'a>,
+}
+
+impl Selector<'_> {
+    /// Fixed-width trigger. The popup can grow to show choices longer than the trigger.
+    pub fn show(&self, ui: &mut Ui, id: &str, width: f32, add: impl FnOnce(&mut Ui)) -> Response {
+        self.combo(ui, id, width, egui::PopupCloseBehavior::CloseOnClick, |ui| {
+            let t = Tokens::get();
+            let limit = (ui.ctx().content_rect().width() - t.space_24 * 2.0).max(0.0);
+            ui.set_min_width(width.max(t.space_24 * 8.0).min(limit));
+            ui.spacing_mut().item_spacing.y = t.space_2;
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+            add(ui);
+        })
+    }
+
+    fn combo(&self, ui: &mut Ui, id: &str, width: f32, close: egui::PopupCloseBehavior, add: impl FnOnce(&mut Ui)) -> Response {
+        let t = Tokens::get();
+        let width = dimension(width);
+        let lines = t.font_small + t.font_label + t.space_8;
+        let response = ui
+            .allocate_ui_with_layout(vec2(width, lines + t.space_8), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.set_width(width);
+                ui.spacing_mut().button_padding = vec2(t.space_8, t.space_4);
+                let combo = egui::ComboBox::from_id_salt(id)
+                    .width(width)
+                    .height(t.space_24 * 20.0)
+                    .selected_text(egui::Atom::custom(egui::IdSalt::new("selector"), vec2(t.space_2, lines)))
+                    .truncate()
+                    .icon(dropdown_arrow)
+                    .close_behavior(close);
+                let widget = ui.make_persistent_id(egui::IdSalt::new(id));
+                let shown = super::container::show_combo(ui, widget, combo, add);
+                let response = shown.response;
+                let rect = response.rect;
+                let open = shown.inner.is_some();
+                if open || response.has_focus() {
+                    ui.painter().rect_stroke(rect, t.control_radius, t.primary_border(t.accent), egui::StrokeKind::Inside);
+                }
+                let mut body = rect.shrink2(vec2(t.space_8, t.space_4));
+                body.max.x -= ui.spacing().icon_width + t.space_3;
+                let side = if width >= t.space_24 * 9.0 { t.space_24 } else { t.space_16 };
+                let square = egui::Rect::from_center_size(body.left_center() + vec2(side / 2.0, 0.0), vec2(side, side));
+                (self.icon)(ui.painter(), square, t.form_dim);
+                body.min.x += side + if width >= t.space_24 * 6.0 { t.space_8 } else { t.space_4 };
+                let mut heading = body;
+                heading.max.y = body.center().y - t.space_2;
+                body.min.y = heading.bottom();
+                paint_text(
+                    ui,
+                    heading,
+                    &compact(self.label, SEARCH_LABEL_CAP),
+                    egui::FontId::proportional(t.font_small),
+                    if open { t.selected_ink } else { t.text_dim },
+                    false,
+                );
+                paint_text(ui, body, &compact(self.value, SEARCH_LABEL_CAP), crate::type_face::medium(t.font_label), t.form_ink, false);
+                response
+            })
+            .inner;
+        publish(ui, &response, egui::Role::ComboBox);
+        response.widget_info(|| {
+            let mut info = egui::WidgetInfo::labeled(egui::Role::ComboBox, ui.is_enabled(), self.label);
+            info.current_text_value = Some(self.value.to_owned());
+            info
+        });
+        response
+    }
+}
+
+/// Inline search inside an anchored picker. State belongs to this popup opening.
+pub fn selector_list(ui: &mut Ui, p: SearchPicker<'_>, state: egui::Id) -> Option<Picked> {
+    ui.spacing_mut().item_spacing.y = Tokens::get().space_4;
+    search_picker_popup(ui, &p, state, true)
+}
+
+/// Icon, selected model and optional secondary setting in the message toolbar.
+pub fn model_button(ui: &mut Ui, text: &str, detail: &str, icon: SearchIcon<'_>, open: bool) -> Response {
+    let t = Tokens::get();
+    let font = crate::type_face::medium(t.font_label);
+    let text = compact(text, SEARCH_LABEL_CAP);
+    let detail = compact(detail, SEARCH_LABEL_CAP);
+    let label_w = ui.painter().layout_no_wrap(text.clone(), font.clone(), t.text).size().x.ceil();
+    let small = egui::FontId::proportional(t.font_caption);
+    let detail_w = ui.painter().layout_no_wrap(detail.clone(), small.clone(), t.text_dim).size().x.ceil();
+    let limit = ui.available_width().min(t.form_card_width);
+    let compact = limit < t.space_24 * 5.0;
+    let side = if compact { t.space_16 } else { t.space_16 + t.space_4 };
+    let pad = if compact { t.space_3 } else { t.space_6 };
+    let min = side + t.space_14 + pad * 3.0;
+    let show_detail = !detail.is_empty() && label_w + detail_w + min + t.space_6 <= limit;
+    let width = (min + label_w + if show_detail { detail_w + t.space_6 } else { 0.0 }).min(limit).max(0.0);
+    let (rect, r) = ui.allocate_exact_size(vec2(width, t.control_height), egui::Sense::click());
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, ui.is_enabled(), format!("{text} {detail}")));
+    if open || r.hovered() || r.has_focus() {
+        ui.painter().rect_filled(rect, t.control_radius, if open { t.accent_soft } else { t.hover });
+    }
+    let mut body = rect.shrink2(vec2(pad, 0.0));
+    if body.width() >= side {
+        icon(ui.painter(), egui::Rect::from_center_size(body.left_center() + vec2(side / 2.0, 0.0), vec2(side, side)), t.form_ink);
+        body.min.x += side + pad;
+    }
+    if body.width() >= t.space_14 {
+        let arrow = egui::Rect::from_center_size(body.right_center() - vec2(t.space_14 / 2.0, 0.0), vec2(t.space_14, t.space_14));
+        if open {
+            crate::icons::paint_ink_flipped(ui.painter(), arrow, "chevron", t.text_dim);
+        } else {
+            super::dropdown_indicator(ui.painter(), arrow, t.text_dim);
+        }
+        body.max.x -= t.space_14;
+    }
+    if show_detail {
+        let mut secondary = body;
+        secondary.min.x = body.left() + label_w + t.space_6;
+        paint_text(ui, secondary, &detail, small, t.text_dim, false);
+        body.max.x = secondary.left() - t.space_4;
+    }
+    if body.width() > t.space_8 {
+        paint_text(ui, body, &text, font, t.form_ink, false);
+    }
+    r.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A square provider tab. Its accessible name also identifies an unfamiliar mark on hover.
+pub fn selector_tab(ui: &mut Ui, label: &str, icon: SearchIcon<'_>, active: bool) -> Response {
+    let t = Tokens::get();
+    let (rect, r) = ui.allocate_exact_size(egui::Vec2::splat(t.space_24 + t.space_8), egui::Sense::click());
+    if active || r.hovered() || r.has_focus() {
+        ui.painter().rect_filled(rect, t.control_radius, if active { t.accent_soft } else { t.hover });
+    }
+    icon(ui.painter(), rect.shrink(t.space_6), t.form_ink);
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), active, label));
+    r.on_hover_cursor(egui::CursorIcon::PointingHand).backing_on_hover_text(label)
+}
+
+/// A full-width option with the same left icon and trailing check as a searchable selector.
+pub fn selector_row(ui: &mut Ui, text: &str, selected: bool, icon: Option<SearchIcon<'_>>) -> Response {
+    let choice = SearchChoice { icon, ..Default::default() };
+    search_row_drawn(ui, &compact(text, SEARCH_LABEL_CAP), selected, &choice, icon.is_some(), true)
+}
+
+fn reset_closed_search(ui: &mut Ui, response: &Response, state: egui::Id) {
+    // The next opening starts with an empty box that has the focus.
+    if !egui::ComboBox::is_open(ui.ctx(), response.id) {
+        ui.data_mut(|data| {
+            data.remove::<String>(state.with("filter"));
+            data.remove::<bool>(state.with("focused"));
+            data.remove::<f32>(state.with("height"));
+            data.remove::<SearchFolds>(state.with("folds"));
+        });
+    }
+}
+
 /// Dropdown whose popup opens on a focused search box over a list of `choices`, filtered as the
 /// box is typed in, with an optional row taking the typed text as a value of its own. Enter picks
 /// the exact or first match, else the typed text. Only the rows in view are laid out, so a long
@@ -1277,7 +1435,7 @@ pub fn search_picker(ui: &mut Ui, p: SearchPicker<'_>) -> egui::InnerResponse<Op
             };
             let combo = combo.icon(dropdown_arrow).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
             let response = super::container::show_combo(ui, ui.make_persistent_id(egui::IdSalt::new(p.id)), combo, |ui| {
-                picked = search_picker_popup(ui, &p, state)
+                picked = search_picker_popup(ui, &p, state, false)
             })
             .response;
             if let Some(icon) = p.current_icon {
@@ -1286,15 +1444,7 @@ pub fn search_picker(ui: &mut Ui, p: SearchPicker<'_>) -> egui::InnerResponse<Op
                 let ink = if ui.is_enabled() { ui.visuals().text_color() } else { Tokens::get().text_dim };
                 icon(ui.painter(), square, ink);
             }
-            // Closed: the next opening starts with an empty box that has the focus.
-            if !egui::ComboBox::is_open(ui.ctx(), response.id) {
-                ui.data_mut(|data| {
-                    data.remove::<String>(state.with("filter"));
-                    data.remove::<bool>(state.with("focused"));
-                    data.remove::<f32>(state.with("height"));
-                    data.remove::<SearchFolds>(state.with("folds"));
-                });
-            }
+            reset_closed_search(ui, &response, state);
             response
         })
         .inner;
@@ -1304,7 +1454,7 @@ pub fn search_picker(ui: &mut Ui, p: SearchPicker<'_>) -> egui::InnerResponse<Op
 }
 
 /// What a `search_picker` shows while it is open; the pick, if one was made this frame.
-fn search_picker_popup(ui: &mut Ui, p: &SearchPicker<'_>, state: egui::Id) -> Option<Picked> {
+fn search_picker_popup(ui: &mut Ui, p: &SearchPicker<'_>, state: egui::Id, checks: bool) -> Option<Picked> {
     let t = Tokens::get();
     let (filter_id, focused_id, folds_id) = (state.with("filter"), state.with("focused"), state.with("folds"));
     // Esc closes this popup only: left in the input, it would also cancel a dialog around it.
@@ -1314,7 +1464,9 @@ fn search_picker_popup(ui: &mut Ui, p: &SearchPicker<'_>, state: egui::Id) -> Op
     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
     // The rows' text starts where the box's and the headings' do.
     ui.spacing_mut().button_padding.x = t.form_inset;
-    ui.set_min_width(search_popup_width(ui, p));
+    if !checks {
+        ui.set_min_width(search_popup_width(ui, p));
+    }
     let mut filter: String = ui.data(|data| data.get_temp(filter_id)).unwrap_or_default();
     let search = ui.add(
         text_input(egui::TextEdit::singleline(&mut filter))
@@ -1397,19 +1549,20 @@ fn search_picker_popup(ui: &mut Ui, p: &SearchPicker<'_>, state: egui::Id) -> Op
     let note_height = note.as_ref().map_or(0.0, |note| note.size().y + gap);
     let row_height = row_height();
     let most = ui.ctx().content_rect().height() - t.space_24 * 4.0;
+    let most = if checks { (most - t.space_24 * 6.0).min(t.space_24 * 10.0) } else { most };
     // A popup's Ui stays within its size of the last frame, so it can't grow once it is open. All
     // that can change below the box shares a height fixed when it opens, the list taking the rest.
-    let height = ui.data_mut(|data| {
-        *data.get_temp_mut_or_insert_with(state.with("height"), || {
-            let rows = p.choices.len() + search_groups(p.choices).iter().filter(|(group, _)| group.is_some()).count();
-            // No rows yet: they may still be on their way, and this can't grow to take them.
-            let rows = if rows == 0 { SEARCH_ROWS_AWAITED } else { rows };
-            let heading = t.space_16 + gap;
-            let custom = if p.custom { heading + row_height + gap } else { 0.0 };
-            let list = (rows as f32 * (row_height + gap)).clamp(custom + row_height + gap, t.space_24 * 10.0);
-            (heading + list + note_height).min(most).max(heading + custom + row_height + gap)
-        })
-    });
+    let list_height = || {
+        let rows = p.choices.len() + search_groups(p.choices).iter().filter(|(group, _)| group.is_some()).count();
+        // No rows yet: they may still be on their way, and this can't grow to take them.
+        let rows = if rows == 0 { SEARCH_ROWS_AWAITED } else { rows };
+        let heading = t.space_16 + gap;
+        let custom = if p.custom { heading + row_height + gap } else { 0.0 };
+        let list = (rows as f32 * (row_height + gap)).clamp(custom + row_height + gap, t.space_24 * 10.0);
+        (heading + list + note_height).min(most).max(heading + custom + row_height + gap)
+    };
+    // Embedded catalogues can grow as an agent responds. Standalone combos retain their original height.
+    let height = if checks { list_height() } else { ui.data_mut(|data| *data.get_temp_mut_or_insert_with(state.with("height"), list_height)) };
     ui.allocate_ui(vec2(dimension(width), height), |ui| {
         ui.set_min_height(height);
         if let Some(model) = custom {
@@ -1444,8 +1597,8 @@ fn search_picker_popup(ui: &mut Ui, p: &SearchPicker<'_>, state: egui::Id) -> Op
                             SearchRow::Choice(choice) => {
                                 let label = compact(choice.label, SEARCH_LABEL_CAP);
                                 let selected = choice.value == p.current_value;
-                                let response = if icons || choice.disabled.is_some() {
-                                    search_row_drawn(ui, &label, selected, choice, icons)
+                                let response = if checks || icons || choice.disabled.is_some() {
+                                    search_row_drawn(ui, &label, selected, choice, icons, checks)
                                 } else {
                                     search_row(ui, &label, selected)
                                 };
@@ -1586,7 +1739,7 @@ fn search_icon_side() -> f32 {
 
 /// A `search_picker` row drawn by hand, for a list with symbols or a greyed row: a symbol's square
 /// (when `icons`), then the label, in the dim ink and taking no clicks when the row is `disabled`.
-fn search_row_drawn(ui: &mut Ui, text: &str, selected: bool, choice: &SearchChoice<'_>, icons: bool) -> Response {
+fn search_row_drawn(ui: &mut Ui, text: &str, selected: bool, choice: &SearchChoice<'_>, icons: bool, checks: bool) -> Response {
     let t = Tokens::get();
     let disabled = choice.disabled.is_some();
     // A greyed row takes its click only to give the search box its focus back (the caller does).
@@ -1599,7 +1752,13 @@ fn search_row_drawn(ui: &mut Ui, text: &str, selected: bool, choice: &SearchChoi
     if selected || (!disabled && (response.hovered() || response.has_focus())) {
         ui.painter().rect_filled(rect, visuals.corner_radius, visuals.weak_bg_fill);
     }
-    let ink = if disabled { t.text_dim } else { visuals.text_color() };
+    let ink = if disabled {
+        t.text_dim
+    } else if selected && checks {
+        t.selected_ink
+    } else {
+        visuals.text_color()
+    };
     let mut left = rect.left() + ui.spacing().button_padding.x;
     if icons {
         let side = search_icon_side();
@@ -1608,7 +1767,15 @@ fn search_row_drawn(ui: &mut Ui, text: &str, selected: bool, choice: &SearchChoi
         }
         left += side + t.space_8;
     }
-    let text_rect = egui::Rect::from_min_max(egui::pos2(left, rect.top()), egui::pos2(rect.right() - ui.spacing().button_padding.x, rect.bottom()));
+    let mut right = rect.right() - ui.spacing().button_padding.x;
+    if checks {
+        if selected {
+            let square = egui::Rect::from_center_size(egui::pos2(right - t.space_8, rect.center().y), vec2(t.space_16, t.space_16));
+            crate::checks::paint_check_glyph(ui.painter(), square, false, ink);
+        }
+        right -= t.space_16 + t.space_4;
+    }
+    let text_rect = egui::Rect::from_min_max(egui::pos2(left, rect.top()), egui::pos2(right.max(left), rect.bottom()));
     paint_text(ui, text_rect, text, egui::TextStyle::Button.resolve(ui.style()), ink, false);
     response
 }
