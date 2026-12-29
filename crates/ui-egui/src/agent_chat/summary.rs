@@ -13,7 +13,7 @@ use solidcraft_ui_text::{format as trf, tr_command};
 
 /// Steps of a batch named before "and N more".
 const MAX_STEPS: usize = 4;
-/// Created bodies named after the arrow.
+/// Bodies named for each kind of result.
 const MAX_BODIES: usize = 3;
 /// Longest name, path or expression quoted from a call (characters).
 const MAX_WORD: usize = 40;
@@ -35,31 +35,57 @@ pub struct Units<'a> {
 /// or failed "Save …").
 pub fn summary(title: &str, input: Option<&Value>, output: Option<&str>, done: bool, u: Units) -> Option<String> {
     let tool = tool_name(title)?;
-    let result = output.filter(|o| o.len() <= MAX_RESULT).and_then(|o| serde_json::from_str::<Value>(o).ok());
-    let text = tool_summary(tool, input.and_then(Value::as_object), result.as_ref(), done, u, true)?;
+    if tool == "batch" {
+        return batch(input?.get("commands")?.as_array()?, u);
+    }
+    let result = output.filter(|o| done && o.len() <= MAX_RESULT).and_then(|o| serde_json::from_str::<Value>(o).ok());
+    let text = tool_summary(tool, input, result.as_ref(), done, u)?;
     Some(clip(&text, MAX_SUMMARY))
 }
 
-/// SolidCraft's tool a title names: `mcp__<server>__<tool>` (an agent names MCP tools after their
-/// server, which for SolidCraft's has `solidcraft` in it), or the in-app client's own `measure`,
-/// `execute: solid.box`, `batch: …`.
+/// The tool named by an MCP title, a control request, or the in-app client's `execute: solid.box`.
+/// Only presentation uses these spellings. Permission checks use the original title.
 pub fn tool_name(title: &str) -> Option<&str> {
     let head = title.trim();
-    let name = head.split(|c: char| c == ':' || c.is_whitespace()).next()?;
-    let parts: Vec<&str> = name.split("__").take(4).collect();
-    match parts.as_slice() {
-        ["mcp", server, tool] if server.to_ascii_lowercase().contains("solidcraft") && !tool.is_empty() => Some(*tool),
-        [bare] if !bare.is_empty() && head.strip_prefix(*bare).is_some_and(|rest| rest.is_empty() || rest.starts_with(':')) => Some(*bare),
-        _ => None,
+    let first = head.split_whitespace().next()?;
+    let mcp = crate::agent_label::tool_of(first);
+    let tool = if mcp != first {
+        if !crate::agent_label::is_mcp_id(first) {
+            return None;
+        }
+        mcp.split(':').next()?
+    } else {
+        let bare = head.strip_prefix("Tool: ").unwrap_or(head);
+        let name = bare.strip_prefix(super::acp::BRIDGE_NAME).and_then(|s| s.strip_prefix([':', '/', '.'])).map_or(head, str::trim_start);
+        name.split(':').next()?
+    };
+    match tool {
+        "engine.batch" => Some("batch"),
+        "engine.execute" => Some("execute"),
+        "" => None,
+        _ if tool.contains("__") || tool.contains(char::is_whitespace) => None,
+        _ => Some(tool),
     }
 }
 
-/// One tool's words. `nest`: a batch may hold steps (batches don't nest).
-fn tool_summary(tool: &str, a: Option<&Map<String, Value>>, result: Option<&Value>, done: bool, u: Units, nest: bool) -> Option<String> {
-    let s = |k: &str| a.and_then(|a| a.get(k)).and_then(Value::as_str);
+/// The command behind a tool, shared by the tool card's description and icon.
+pub(super) fn command_id<'a>(tool: &'a str, input: Option<&'a Value>) -> Option<&'a str> {
     match tool {
-        "execute" => command(s("command")?, a.and_then(|a| a.get("params")).and_then(Value::as_object), result, u),
-        "batch" if nest => batch(a?.get("commands")?.as_array()?, done, u),
+        "execute" | "engine.execute" => {
+            let args = input?;
+            args.get("command").or_else(|| args.get("id"))?.as_str()
+        }
+        "call_command" => input?.get("id")?.as_str(),
+        "engine.batch" => None,
+        _ if tool.contains('.') => Some(tool),
+        _ => solidcraft_engine::agent_tools::tool_command(tool),
+    }
+}
+
+/// One tool's words. A batch may name these tools as steps but batches don't nest.
+fn tool_summary(tool: &str, input: Option<&Value>, result: Option<&Value>, done: bool, u: Units) -> Option<String> {
+    let s = |k: &str| input.and_then(|a| a.get(k)).and_then(Value::as_str);
+    match tool {
         "measure" => measure(s("body"), result, done, u),
         "save" => {
             let file = s("path").or_else(|| result.and_then(|r| r.get("path")).and_then(Value::as_str)).and_then(file_name);
@@ -73,29 +99,37 @@ fn tool_summary(tool: &str, a: Option<&Map<String, Value>>, result: Option<&Valu
         // The control channel's own calls: the picture is the point, never where it was left.
         "ui.screenshot" | "ui_screenshot" | "screenshot" => Some(tr!("ui.ai_tool_sum_screenshot").to_string()),
         "new_design" => Some(words([Some(label("file.new")?.to_string()), s("name").map(word)])),
-        "set_parameter" => {
-            let value = a.and_then(|a| a.get("value").or_else(|| a.get("expression"))).and_then(|v| length(v, u));
-            let what = s("name").map(word).map(|n| match value {
-                Some(v) => format!("{n} = {v}"),
-                None => n,
-            });
-            Some(words([Some(label("parameters.change")?.to_string()), what]))
+        _ => {
+            let id = command_id(tool, input)?;
+            let params = if matches!(tool, "execute" | "engine.execute" | "call_command") { input?.get("params") } else { input };
+            command(id, params.and_then(Value::as_object), result, u)
         }
-        "inspect_design" => label("document.inspect").map(str::to_string),
-        "undo" => label("edit.undo").map(str::to_string),
-        "redo" => label("edit.redo").map(str::to_string),
-        "crash_reports" => label("diagnostics.crash_reports").map(str::to_string),
-        _ => None,
     }
 }
 
-/// An engine command: its label, what it works on, its sizes, and the bodies it made.
+/// An engine command: its label, what it works on, its sizes, and the bodies it affected.
 fn command(id: &str, p: Option<&Map<String, Value>>, result: Option<&Value>, u: Units) -> Option<String> {
-    let mut text = label(id)?.to_string();
+    let spec = solidcraft_engine::find_command(id)?;
+    let mut text = tr_command(spec.id, spec.label).to_string();
     if let Some(p) = p {
-        let size = size(p, u).or_else(|| p.get("distance").and_then(|v| length(v, u)).map(|d| tr!("ui.ai_tool_sum_by", value = &d)));
-        text = words([Some(text), subject(p), size]);
+        let size = match spec.id {
+            "sketch.rectangle.two_point" => rectangle_size(p, u),
+            _ => size(p, u).or_else(|| p.get("distance").and_then(|v| length(v, u)).map(|d| tr!("ui.ai_tool_sum_by", value = &d))),
+        };
+        let target = match spec.id {
+            "parameters.change" | "parameters.add" => parameter(p, u),
+            "sketch.create" => {
+                let arg = |name| p.get(name).and_then(Value::as_str).map(word);
+                let offset = p.get("offset").and_then(|v| length(v, u));
+                Some(words([arg("name"), arg("plane"), offset]))
+            }
+            _ => subject(p),
+        };
+        text = words([Some(text), target, size]);
         let mut extras = Vec::new();
+        if let Some(op) = p.get("operation").and_then(Value::as_str).and_then(operation) {
+            extras.push(op.to_owned());
+        }
         if let Some(r) = p.get("radius").and_then(|v| length(v, u)) {
             extras.push(tr!("ui.ai_tool_sum_radius", value = &r));
         }
@@ -105,31 +139,94 @@ fn command(id: &str, p: Option<&Map<String, Value>>, result: Option<&Value>, u: 
         if let Some(a) = p.get("angle").and_then(angle) {
             extras.push(a);
         }
+        if spec.id == "solid.hole"
+            && let Some(depth) = p.get("depth").and_then(|v| length(v, u))
+        {
+            extras.push(format!("{} {depth}", tr!("ui.depth")));
+        }
+        if spec.id == "sketch.circle.center"
+            && let Some([x, y]) = p.get("center").and_then(Value::as_array).map(Vec::as_slice)
+            && let (Some(x), Some(y)) = (length(x, u), length(y, u))
+        {
+            extras.push(format!("@ ({x}, {y})"));
+        }
+        if spec.id == "timeline.edit"
+            && let Some(set) = p.get("set").and_then(Value::as_object)
+        {
+            extras.extend(set.iter().take(3).filter_map(|(k, v)| edit_field(k, v, u)));
+        }
         if !extras.is_empty() {
             text = format!("{text} ({})", extras.join(", "));
         }
     }
-    let created: Vec<String> = result
-        .and_then(|r| r.get("created_bodies"))
-        .and_then(Value::as_array)
-        .map(|b| b.iter().filter_map(Value::as_str).take(MAX_BODIES + 1).map(word).collect())
-        .unwrap_or_default();
-    if !created.is_empty() {
-        let shown: Vec<&str> = created.iter().take(MAX_BODIES).map(String::as_str).collect();
-        let more = if created.len() > MAX_BODIES { ", …" } else { "" };
-        text = format!("{text} → {}{more}", shown.join(", "));
+    for (field, mark) in [("created_bodies", "→"), ("changed_bodies", "~"), ("removed_bodies", "−")] {
+        let Some(list) = result.and_then(|r| r.get(field)).and_then(Value::as_array) else { continue };
+        let names: Vec<_> = list.iter().take(MAX_BODIES).filter_map(Value::as_str).map(word).filter(|name| !name.is_empty()).collect();
+        if !names.is_empty() {
+            let more = if list.len() > MAX_BODIES { ", …" } else { "" };
+            text = format!("{text} {mark} {}{more}", names.join(", "));
+        }
     }
     Some(text)
 }
 
-/// A batch: its first steps in order, "A, then B", and how many more.
-fn batch(steps: &[Value], done: bool, u: Units) -> Option<String> {
-    let mut parts = steps.iter().take(MAX_STEPS).filter_map(|step| {
-        let id = step.get("command").or_else(|| step.get("id")).and_then(Value::as_str)?;
-        let params = step.get("params").and_then(Value::as_object);
-        let text = if id.contains('.') { command(id, params, None, u) } else { tool_summary(id, params, None, done, u, false) };
-        Some(text.unwrap_or_else(|| word(id)))
+fn operation(name: &str) -> Option<&'static str> {
+    use solidcraft_engine::doc::Operation;
+    Some(match Operation::parse(name)? {
+        Operation::NewBody if Operation::names_new_component(name) => label("component.create")?,
+        Operation::NewBody => tr!("ui.new_body"),
+        Operation::Cut => tr!("ui.cut"),
+        Operation::Join => tr!("ui.join"),
+        Operation::Intersect => tr!("ui.intersect"),
+    })
+}
+
+/// A parameter assignment. Preserve expressions and explicit units such as degrees and counts.
+fn parameter(p: &Map<String, Value>, u: Units) -> Option<String> {
+    if let Some(name) = p.get("delete").and_then(Value::as_str) {
+        return Some(format!("{} {}", tr!("ui.delete"), word(name)));
+    }
+    let name = word(p.get("name")?.as_str()?);
+    let value = p.get("expression").or_else(|| p.get("value")).and_then(|v| match p.get("unit").and_then(Value::as_str) {
+        Some("deg") => angle(v),
+        Some(unit) if unit != "mm" && v.is_number() => Some(words([Some(v.to_string()), Some(word(unit))])),
+        _ => length(v, u),
     });
+    Some(match value {
+        Some(v) => format!("{name} = {v}"),
+        None => name,
+    })
+}
+
+/// Show common edited dimensions, including both spellings of an extrude's extent distance.
+fn edit_field(key: &str, v: &Value, u: Units) -> Option<String> {
+    let label = match key {
+        "radius" => tr!("ui.radius"),
+        "diameter" => tr!("ui.diameter"),
+        "depth" => tr!("ui.depth"),
+        "length" => tr!("ui.length"),
+        "width" => tr!("ui.width"),
+        "height" => tr!("ui.height"),
+        "thickness" => tr!("ui.thickness"),
+        "distance" | "extent.distance" => tr!("ui.distance"),
+        "extent" => return Some(format!("{} {}", tr!("ui.distance"), length(v.get("distance")?, u)?)),
+        "angle" => return Some(format!("{} {}", tr!("ui.angle"), angle(v)?)),
+        "operation" => return operation(v.as_str()?).map(str::to_owned),
+        _ => return None,
+    };
+    Some(format!("{label} {}", length(v, u)?))
+}
+
+/// A step describes intent only. A batch can stop early or roll back prior steps.
+pub(super) fn step_summary(step: &Value, u: Units) -> Option<String> {
+    let id = step.get("command").or_else(|| step.get("id")).and_then(Value::as_str)?;
+    let text = tool_summary(id, step.get("params"), None, false, u).unwrap_or_else(|| word(id));
+    Some(clip(&text, MAX_SUMMARY))
+}
+
+/// A batch: its first steps in order, "A, then B", and how many more.
+fn batch(steps: &[Value], u: Units) -> Option<String> {
+    let mut parts = steps.iter().take(MAX_STEPS).filter_map(|step| step_summary(step, u));
     let mut text = parts.next()?;
     for next in parts {
         text = tr!("ui.ai_tool_sum_then", first = &text, next = &next);
@@ -137,7 +234,7 @@ fn batch(steps: &[Value], done: bool, u: Units) -> Option<String> {
     if steps.len() > MAX_STEPS {
         text = tr!("ui.ai_tool_sum_more", steps = &text, count = &(steps.len() - MAX_STEPS).to_string());
     }
-    Some(text)
+    Some(clip(&text, MAX_SUMMARY))
 }
 
 /// `measure`: once done, the body's size and volume, or the bodies' total volume.
@@ -171,12 +268,14 @@ fn measure(body: Option<&str>, result: Option<&Value>, done: bool, u: Units) -> 
 
 /// What a command works on: a sketch, body or target by name, or how many edges, faces or bodies.
 fn subject(p: &Map<String, Value>) -> Option<String> {
-    for k in ["sketch", "body", "target"] {
-        if let Some(name) = p.get(k).and_then(Value::as_str) {
-            return Some(word(name));
+    for k in ["sketch", "body", "target", "feature"] {
+        match p.get(k) {
+            Some(Value::String(name)) => return Some(word(name)),
+            Some(Value::Number(id)) if id.is_u64() => return Some(format!("#{id}")),
+            _ => {}
         }
     }
-    for (k, key) in [("edges", EDGES), ("faces", FACES), ("bodies", BODIES), ("features", FEATURES)] {
+    for (k, key) in [("edges", EDGES), ("faces", FACES), ("bodies", BODIES), ("targets", BODIES), ("features", FEATURES)] {
         match p.get(k).and_then(Value::as_array).map(Vec::as_slice) {
             Some([one]) if one.is_string() => return one.as_str().map(word),
             Some(list) if !list.is_empty() => return Some(plural(key, list.len())),
@@ -184,6 +283,15 @@ fn subject(p: &Map<String, Value>) -> Option<String> {
         }
     }
     None
+}
+
+/// Two opposite corners in sketch coordinates. Expressions stay in the raw arguments.
+fn rectangle_size(p: &Map<String, Value>, u: Units) -> Option<String> {
+    let delta = |axis: usize| {
+        let v = (p.get("p1")?.get(axis)?.as_f64()? - p.get("p0")?.get(axis)?.as_f64()?).abs();
+        v.is_finite().then_some(v)
+    };
+    Some(lengths(&[delta(0)?, delta(1)?], u))
 }
 
 /// "40 × 30 × 20 mm" from two or more of length, width and height.
@@ -280,7 +388,7 @@ fn file_name(path: &str) -> Option<String> {
     if is_temp(path) {
         return None;
     }
-    Some(word(path.rsplit(['/', '\\']).find(|p| !p.is_empty()).unwrap_or(path)))
+    Some(short_word(path.rsplit(['/', '\\']).find(|p| !p.is_empty()).unwrap_or(path)))
 }
 
 /// A path in a temporary folder (`/tmp`, `%TEMP%`, macOS `/var/folders`) or one of SolidCraft's
@@ -345,8 +453,14 @@ pub fn plain_title(title: &str) -> String {
     clip(&text, MAX_SUMMARY)
 }
 
-/// A name or expression from the call on one line, cut short.
+/// Names and expressions can also carry a file path, especially text parameters.
 fn word(s: &str) -> String {
+    let path = s.trim().trim_matches(['"', '\'', '`']);
+    if path_start(path) { file_name(path).unwrap_or_default() } else { short_word(s) }
+}
+
+/// A name or expression from the call on one line, cut short.
+fn short_word(s: &str) -> String {
     let line: String = s.chars().take(MAX_WORD * 4).map(|c| if c.is_control() { ' ' } else { c }).collect();
     clip(line.trim(), MAX_WORD)
 }

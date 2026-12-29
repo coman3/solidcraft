@@ -1066,6 +1066,7 @@ mod tests {
 
     use super::super::Revision;
     use super::super::backend::{ChatBackend, Event, PromptPart};
+    use super::super::{ChangeKind, ChangeLine};
     use super::*;
 
     /// A backend that records what the Assistant asks of it.
@@ -1507,7 +1508,7 @@ mod tests {
         app.agent_chat.push(Item::Agent { thought: false, text: "Final reply on WorkTab".into() });
         app.agent_chat.push(Item::Changes {
             steps: 1,
-            summary: vec!["+ Box1".into()],
+            summary: vec![ChangeLine::new(ChangeKind::Added, "Box1", "box", Some(1))],
             features: vec![1],
             revision: Revision::of(&Arc::new(1u8)),
             history: Revision::of(&Arc::new(2u8)),
@@ -1603,7 +1604,10 @@ mod tests {
         chat.push(Item::Notice { text: "just so you know".into(), error: false });
         chat.push(Item::Changes {
             steps: 2,
-            summary: vec!["+ Box1".into(), "~ Fillet2".into()],
+            summary: vec![
+                ChangeLine::new(ChangeKind::Added, "Box1", "box", Some(1)),
+                ChangeLine::new(ChangeKind::Edited, "Fillet2", "fillet", Some(2)),
+            ],
             features: vec![1, 2],
             revision: Revision::of(&Arc::new(1u8)),
             history: Revision::of(&Arc::new(2u8)),

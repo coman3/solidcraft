@@ -1751,6 +1751,41 @@ fn show_in_model_highlights_only_the_assistants_features() {
 }
 
 #[test]
+fn hovering_a_turn_change_previews_only_a_current_feature() {
+    let mut h = narrow_chat();
+    let (mut app, tx) = app_in_a_turn();
+    let reply = ask(&tx, "engine.execute", boxed(0.0));
+    frame(&mut app);
+    let id = reply.recv_timeout(std::time::Duration::from_secs(30)).unwrap()["result"]["feature"].as_u64().unwrap();
+    app.agent_chat.on_event(Event::TurnEnded { reason: String::new() });
+    end_turn(&mut app);
+    app.home.open = false;
+    app.agent_chat.open = true;
+    app.agent_chat.detection = Some(Default::default());
+    let index = app.agent_chat.items.iter().position(|item| matches!(item, Item::Changes { .. })).unwrap();
+    *h.app = app;
+    h.frames(4);
+    let key = format!("agent_chat:change:{index}:{id}");
+    let row = solidcraft_ui_registry::rect_of(&key).unwrap();
+    let selection = h.app.session.selection.clone();
+    h.frame_with(vec![egui::Event::PointerMoved(row.center())]);
+    h.frames(2);
+    assert_eq!(
+        h.app.viewport.hover_feature,
+        Some(id),
+        "row {row:?} in {:?}, hovered {:?}, links {:?}",
+        solidcraft_ui_registry::rect_of("agent_chat:conversation"),
+        h.app.agent_chat.hovered,
+        h.app.agent_chat.link_hover
+    );
+    assert_eq!(h.app.session.selection, selection);
+    h.app.run("solid.box", boxed(50.0)["params"].clone()).unwrap();
+    h.frames(3);
+    assert!(solidcraft_ui_registry::rect_of(&key).is_none());
+    assert_ne!(h.app.viewport.hover_feature, Some(id));
+}
+
+#[test]
 fn showing_model_changes_does_not_resume_after_the_design_revision_changes() {
     let (mut app, tx) = app_in_a_turn();
     let feature = app.run("solid.box", boxed(0.0)["params"].clone()).unwrap()["feature"].as_u64().unwrap();
@@ -8653,6 +8688,94 @@ fn unknown_or_malformed_tool_calls_keep_their_title_and_never_panic() {
     assert_eq!(said("measure", json!({}), Some(&huge)).as_deref(), Some("Measure"), "a result too large is not read");
 }
 
+#[test]
+fn activity_uses_registered_icons_and_distinguishes_cut_extrudes() {
+    crate::i18n::install();
+    solidcraft_engine_app::install();
+    let input = json!({"command": "solid.extrude", "params": {"distance": 6, "sketch": "Profile", "operation": "cut"}});
+    for title in ["mcp__solidcraft-app__execute", "mcp.solidcraft-app.execute", "engine.execute", "execute: solid.extrude", "solidcraft-app/execute"]
+    {
+        assert_eq!(activity::icon(title, Some(&input)), "extrude_cut", "{title}");
+        assert_eq!(summary::summary(title, Some(&input), None, false, in_mm()).as_deref(), Some("Extrude Profile by 6 mm (Cut)"));
+    }
+    let call = json!({"id":"solid.extrude", "params":input["params"]});
+    let result = r#"{"changed_bodies":["Plate"],"removed_bodies":["Slug"]}"#;
+    let title = "mcp.solidcraft-app.call_command";
+    assert_eq!(activity::icon(title, Some(&call)), "extrude_cut");
+    assert_eq!(said(title, call.clone(), Some(result)).as_deref(), Some("Extrude Profile by 6 mm (Cut) ~ Plate − Slug"));
+    assert_eq!(summary::summary(title, Some(&call), Some(result), false, in_mm()).as_deref(), Some("Extrude Profile by 6 mm (Cut)"));
+    for command in ["sketch.create", "solid.extrude", "solid.fillet", "solid.hole", "solid.chamfer"] {
+        let icon = solidcraft_engine::find_command(command).unwrap().icon;
+        assert_eq!(activity::icon("call_command", Some(&json!({"id":command}))), icon);
+        assert_eq!(activity::icon(&format!("execute: {command}"), None), icon);
+        assert!(!crate::icon_svg::resolve(icon).placeholder);
+    }
+    for title in ["measure", "set_parameter", "screenshot", "batch", "inspect_design", "find_commands", "skill_reference", "run_script"] {
+        let icon = activity::icon(title, None);
+        assert_ne!(icon, "assistant", "{title}");
+        assert!(!crate::icon_svg::resolve(icon).placeholder, "{title}");
+    }
+    for title in ["mcp__another__execute", "mcp.other.execute", "Run a shell command", ""] {
+        assert_eq!(activity::icon(title, Some(&input)), "assistant");
+        assert_eq!(said(title, input.clone(), None), None);
+    }
+}
+
+#[test]
+fn step_summaries_show_the_edited_dimension_and_use_the_design_units() {
+    crate::i18n::install();
+    solidcraft_engine_app::install();
+    let edit = json!({"command":"execute","params":{"command":"timeline.edit","params":{"feature":"Cylinder1","set":{"radius":7}}}});
+    let label = summary::step_summary(&edit, in_mm()).unwrap();
+    assert!(label.contains("Cylinder1") && label.contains("Radius 7 mm"), "{label}");
+    let rectangle = json!({"command":"sketch.rectangle.two_point","params":{"p0":[70,20],"p1":[-10,-30]}});
+    let label = summary::step_summary(&rectangle, in_mm()).unwrap();
+    assert!(label.contains("80 × 50 mm"), "{label}");
+    let step = json!({"command":"call_command", "params":{"id":"sketch.circle.center","params":{"diameter":25.4, "center":[0,12.7]}}});
+    let label = summary::step_summary(&step, summary::Units { units: "in", decimals: 3 }).unwrap();
+    assert!(label.contains("⌀ 1 in") && label.contains("(0 in, 0.5 in)"), "{label}");
+    let change = said("parameters.change", json!({"name":"tilt", "expression":45, "unit":"deg"}), None).unwrap();
+    assert!(change.ends_with("tilt = 45°"), "{change}");
+}
+
+#[test]
+fn a_streamed_batch_keeps_its_final_cut_and_shows_a_confirmed_rollback() {
+    let mut h = narrow_chat();
+    h.call("ui.resize", json!({"width":1280,"height":1100}));
+    let steps = json!({"commands":[
+        {"command":"sketch.create","params":{"plane":"XY"}},
+        {"command":"sketch.circle.center","params":{"diameter":8}},
+        {"command":"sketch.circle.center","params":{"diameter":10}},
+        {"command":"sketch.finish"},
+        {"command":"solid.extrude","params":{"distance":8,"operation":"cut"}}
+    ]});
+    let update = |status, input, output| Event::Tool {
+        id: "t".into(),
+        title: Some("mcp__solidcraft-app__batch".into()),
+        kind: None,
+        status: Some(status),
+        input,
+        output,
+    };
+    h.app.agent_chat.on_event(update(ToolStatus::InProgress, None, None));
+    h.frames(3);
+    h.app.agent_chat.on_event(update(ToolStatus::InProgress, Some(steps), None));
+    h.frames(3);
+    assert!(h.widget("Create Sketch XY").is_some());
+    assert!(h.widget("Extrude by 8 mm (Cut)").is_some());
+    assert!(h.widget("Arguments").is_none());
+    assert!(h.widget("Rolled back").is_none());
+    let output = json!({"ok":false,"failed":{"index":3},"rolled_back":true}).to_string();
+    h.app.agent_chat.on_event(update(ToolStatus::Failed, None, Some(output)));
+    h.frames(3);
+    assert!(h.shapes.iter().any(
+        |shape| matches!(&shape.shape, egui::Shape::Text(t) if t.galley.text().contains("Step 4 failed") && t.galley.text().contains("Rolled back"))
+    ));
+    let row = solidcraft_ui_registry::rect_of("agent_chat:tool:0").unwrap();
+    let area = solidcraft_ui_registry::rect_of("agent_chat:conversation").unwrap();
+    assert!(row.left() >= area.left() && row.right() <= area.right(), "{row:?} vs {area:?}");
+}
+
 /// The card's title is the summary; the raw arguments and result wait behind Details until it is
 /// opened. A call with no words keeps its title.
 #[test]
@@ -10570,6 +10693,10 @@ fn markdown_snapshot_popped_out_header_saves_with_chosen_tool_details() {
     assert!(script.calls().is_empty());
 }
 
+fn diff_text(before: &solidcraft_engine::doc::Document, after: &solidcraft_engine::doc::Document) -> Vec<String> {
+    turn_diff_summary(before, after).into_iter().map(|line| line.text).collect()
+}
+
 /// The shared document diff produces accurate per-turn Undo card summaries (added/edited/removed
 /// features with names and types, parameter `old -> new` edits, History marker moves, and empty
 /// output when nothing changed) while preserving `changed_note` verbatim.
@@ -10577,14 +10704,14 @@ fn markdown_snapshot_popped_out_header_saves_with_chosen_tool_details() {
 fn turn_diff_summary_reports_features_parameters_and_marker() {
     let mut app = SolveApp::new(solidcraft_engine::Session::default(), crate::Services::default());
     let empty = app.session.doc.as_ref().clone();
-    assert!(turn_diff_summary(&empty, &empty).is_empty());
+    assert!(diff_text(&empty, &empty).is_empty());
     assert!(changed_note(&empty, &empty).is_none());
 
     app.run("parameters.add", json!({"name": "w", "expression": "10", "unit": "mm"})).unwrap();
     app.run("solid.box", json!({"length": 10, "width": 10, "height": 10})).unwrap();
     let box_name = app.session.doc.features[0].name.clone();
     let w_expr = app.session.doc.params.iter().find(|p| p.name == "w").unwrap().expr.clone();
-    assert_eq!(turn_diff_summary(&empty, &app.session.doc), [format!("+ {box_name}"), format!("+ w = {w_expr}")]);
+    assert_eq!(diff_text(&empty, &app.session.doc), [format!("+ {box_name}"), format!("+ w = {w_expr}")]);
 
     let base = app.session.doc.as_ref().clone();
     let mut edited = base.clone();
@@ -10592,7 +10719,7 @@ fn turn_diff_summary_reports_features_parameters_and_marker() {
     edited.params.iter_mut().find(|p| p.name == "w").unwrap().expr = "25".into();
     edited.marker = Some(0);
     assert_eq!(
-        turn_diff_summary(&base, &edited),
+        diff_text(&base, &edited),
         ["~ MainPlate (Box)".to_string(), format!("~ w: {w_expr} -> 25"), "~ History marker before MainPlate".to_string()]
     );
     let edited_note = changed_note(&base, &edited).unwrap();
@@ -10604,7 +10731,7 @@ fn turn_diff_summary_reports_features_parameters_and_marker() {
     removed.features.clear();
     removed.params.retain(|p| p.name != "w");
     removed.marker = None;
-    assert_eq!(turn_diff_summary(&edited, &removed), ["- MainPlate (Box)", "- w", "~ History marker at end"]);
+    assert_eq!(diff_text(&edited, &removed), ["- MainPlate (Box)", "- w", "~ History marker at end"]);
     let removed_note = changed_note(&edited, &removed).unwrap();
     assert!(removed_note.contains("w (removed)"), "{removed_note}");
     assert!(removed_note.contains("MainPlate (removed)"), "{removed_note}");
@@ -10623,13 +10750,13 @@ fn turn_diff_summary_caps_large_turns_with_overflow_indicator() {
 
     let mut exact = before.clone();
     exact.params.extend((0..MAX_CHANGES_SUMMARY).map(|i| Param { name: format!("q{i}"), ..seed.clone() }));
-    let exact_lines = turn_diff_summary(&before, &exact);
+    let exact_lines = diff_text(&before, &exact);
     assert_eq!(exact_lines.len(), MAX_CHANGES_SUMMARY);
     assert_eq!(exact_lines[MAX_CHANGES_SUMMARY - 1], format!("+ q{} = {}", MAX_CHANGES_SUMMARY - 1, seed.expr));
 
     let mut many = before.clone();
     many.params.extend((0..20).map(|i| Param { name: format!("p{i}"), ..seed.clone() }));
-    let capped = turn_diff_summary(&before, &many);
+    let capped = diff_text(&before, &many);
     let expected_more = 20 - (MAX_CHANGES_SUMMARY - 1);
     assert_eq!(capped.len(), MAX_CHANGES_SUMMARY);
     assert_eq!(capped[0], format!("+ p0 = {}", seed.expr));
@@ -10666,6 +10793,11 @@ fn undo_card_records_turn_diff_summary_and_exposes_it_in_status() {
         .expect("the turn's changes item is present");
     let box_name = app.session.doc.features[0].name.clone();
     let w_expr = app.session.doc.params.iter().find(|p| p.name == "w").unwrap().expr.clone();
+    assert_eq!(summary[0].icon, "box");
+    assert_eq!(summary[0].feature, Some(app.session.doc.features[0].id));
+    assert_eq!(summary[1].icon, "params");
+    assert_eq!(summary[1].feature, None);
+    let summary = summary.into_iter().map(|line| line.text).collect::<Vec<_>>();
     assert_eq!(summary, [format!("+ {box_name}"), format!("+ w = {w_expr}")]);
 
     let state = status(&app);

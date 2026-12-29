@@ -1,33 +1,89 @@
 {
   "en": {
+    "ui.agent_activity_plan": "Plan",
+    "ui.agent_activity_dry_run": "Dry run",
+    "ui.agent_activity_failure": "Step {n} failed · {step}",
+    "ui.agent_activity_rolled_back": "Rolled back",
+    "ui.agent_activity_added": "Added",
+    "ui.agent_activity_edited": "Edited",
+    "ui.agent_activity_removed": "Removed",
     "ui.agent_activity_pin": "Pin Assistant to the full right side",
     "ui.agent_activity_unpin": "Release the full-height pin"
   },
   "de": {
+    "ui.agent_activity_plan": "Plan",
+    "ui.agent_activity_dry_run": "Testlauf",
+    "ui.agent_activity_failure": "Schritt {n} fehlgeschlagen · {step}",
+    "ui.agent_activity_rolled_back": "Zurückgesetzt",
+    "ui.agent_activity_added": "Hinzugefügt",
+    "ui.agent_activity_edited": "Bearbeitet",
+    "ui.agent_activity_removed": "Entfernt",
     "ui.agent_activity_pin": "Assistent rechts in voller Höhe anheften",
     "ui.agent_activity_unpin": "Anheftung lösen"
   },
   "ja": {
+    "ui.agent_activity_plan": "計画",
+    "ui.agent_activity_dry_run": "試行",
+    "ui.agent_activity_failure": "ステップ {n} が失敗 · {step}",
+    "ui.agent_activity_rolled_back": "ロールバック済み",
+    "ui.agent_activity_added": "追加",
+    "ui.agent_activity_edited": "編集",
+    "ui.agent_activity_removed": "削除",
     "ui.agent_activity_pin": "アシスタントを右側いっぱいに固定",
     "ui.agent_activity_unpin": "右側の固定を解除"
   },
   "ko": {
+    "ui.agent_activity_plan": "계획",
+    "ui.agent_activity_dry_run": "시험 실행",
+    "ui.agent_activity_failure": "{n}단계 실패 · {step}",
+    "ui.agent_activity_rolled_back": "롤백됨",
+    "ui.agent_activity_added": "추가됨",
+    "ui.agent_activity_edited": "편집됨",
+    "ui.agent_activity_removed": "제거됨",
     "ui.agent_activity_pin": "오른쪽 전체 높이에 도우미 고정",
     "ui.agent_activity_unpin": "전체 높이 고정 해제"
   },
   "zh": {
+    "ui.agent_activity_plan": "计划",
+    "ui.agent_activity_dry_run": "试运行",
+    "ui.agent_activity_failure": "第 {n} 步失败 · {step}",
+    "ui.agent_activity_rolled_back": "已回滚",
+    "ui.agent_activity_added": "已添加",
+    "ui.agent_activity_edited": "已编辑",
+    "ui.agent_activity_removed": "已移除",
     "ui.agent_activity_pin": "将助手固定在右侧并占满高度",
     "ui.agent_activity_unpin": "取消全高固定"
   },
   "ar": {
+    "ui.agent_activity_plan": "الخطة",
+    "ui.agent_activity_dry_run": "تشغيل تجريبي",
+    "ui.agent_activity_failure": "فشلت الخطوة {n} · {step}",
+    "ui.agent_activity_rolled_back": "تم التراجع",
+    "ui.agent_activity_added": "أُضيف",
+    "ui.agent_activity_edited": "عُدّل",
+    "ui.agent_activity_removed": "أُزيل",
     "ui.agent_activity_pin": "تثبيت المساعد على اليمين بكامل الارتفاع",
     "ui.agent_activity_unpin": "إلغاء التثبيت بكامل الارتفاع"
   },
   "he": {
+    "ui.agent_activity_plan": "תוכנית",
+    "ui.agent_activity_dry_run": "הרצת ניסיון",
+    "ui.agent_activity_failure": "שלב {n} נכשל · {step}",
+    "ui.agent_activity_rolled_back": "השינויים בוטלו",
+    "ui.agent_activity_added": "נוסף",
+    "ui.agent_activity_edited": "נערך",
+    "ui.agent_activity_removed": "הוסר",
     "ui.agent_activity_pin": "הצמדת העוזר לימין לכל הגובה",
     "ui.agent_activity_unpin": "ביטול ההצמדה לכל הגובה"
   },
   "vi": {
+    "ui.agent_activity_plan": "Kế hoạch",
+    "ui.agent_activity_dry_run": "Chạy thử",
+    "ui.agent_activity_failure": "Bước {n} thất bại · {step}",
+    "ui.agent_activity_rolled_back": "Đã hoàn tác",
+    "ui.agent_activity_added": "Đã thêm",
+    "ui.agent_activity_edited": "Đã sửa",
+    "ui.agent_activity_removed": "Đã xóa",
     "ui.agent_activity_pin": "Ghim trợ lý bên phải theo chiều cao đầy đủ",
     "ui.agent_activity_unpin": "Bỏ ghim toàn chiều cao"
   }

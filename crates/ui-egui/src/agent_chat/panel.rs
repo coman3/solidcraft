@@ -3,7 +3,7 @@
 use crate::ui_kit::BackingTooltipExt as _;
 use crate::ui_kit::type_face::RichTextExt as _;
 use crate::ui_kit::{Container, Edge, Surface};
-use egui::{Align, Align2, Color32, Id, Layout, Rect, RichText, Sense, Stroke, pos2, vec2};
+use egui::{Align, Align2, Id, Layout, Rect, RichText, Sense, Stroke, pos2, vec2};
 use solidcraft_engine::panels::Flow;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -1905,10 +1905,14 @@ fn transcript_body(chat: &mut AgentChat, view: &PanelView, ui: &mut egui::Ui) ->
         let t = Tokens::get();
         let label = tr!("ui.agent_chat_current_stage", step = stage);
         inset(ui, |ui| {
-            let line = ui
-                .add(egui::Label::new(RichText::new(&label).color(t.text_dim).size(t.font_small)).truncate().selectable(false))
-                .backing_on_hover_text(&label);
-            solidcraft_ui_registry::publish_rect("agent_chat:current_stage", line.rect);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = t.space_6;
+                ui_kit::assistant_tool_status(ui, ui_kit::AssistantToolState::Running);
+                let line = ui
+                    .add(egui::Label::new(RichText::new(&label).semibold().color(t.form_primary).size(t.font_caption)).truncate().selectable(false))
+                    .backing_on_hover_text(&label);
+                solidcraft_ui_registry::publish_rect("agent_chat:current_stage", line.rect);
+            });
         });
     }
     let stage_height = ui.cursor().top() - top;
@@ -2910,7 +2914,7 @@ fn copy_message_button(ui: &mut egui::Ui, n: usize, text: &str) -> bool {
 
 /// When a message or tool call came in, small and dim ("3 min ago"); its exact time on hover.
 #[cfg(not(target_arch = "wasm32"))]
-fn time_label(ui: &mut egui::Ui, n: usize, stamp: &times::Stamp, now: f64) {
+pub(super) fn time_label(ui: &mut egui::Ui, n: usize, stamp: &times::Stamp, now: f64) {
     let (Some(ago), Some(exact)) = (times::ago(stamp, now), times::exact(stamp)) else { return };
     let t = Tokens::get();
     let r = ui.add(egui::Label::new(RichText::new(ago).size(t.font_small).color(t.text_dim)).selectable(false)).backing_on_hover_text(exact);
@@ -3122,7 +3126,7 @@ fn block_signature(chat: &AgentChat, view: &PanelView, ctx: &egui::Context, rang
     chat.all_selected.hash(&mut h);
 
     let mut group_open = true;
-    if count >= 2 && chat.items[range.clone()].iter().any(|item| !tool_pinned_visible(item)) {
+    if count >= 2 && chat.items[range.clone()].iter().any(|item| !activity::pinned(item)) {
         let group_slot = chat.evicted_items + range.start as u64;
         let group_id = Id::unique(("agent_chat_tools", group_slot));
         group_open = ctx.data(|d| d.get_temp::<bool>(group_id)).unwrap_or(false);
@@ -3164,10 +3168,17 @@ fn block_signature(chat: &AgentChat, view: &PanelView, ctx: &egui::Context, rang
             Item::Tool { title, kind, status, input, output, .. } => {
                 2u8.hash(&mut h);
                 status.map(|s| s as u8).hash(&mut h);
-                if !group_open && !tool_pinned_visible(&chat.items[k]) {
+                if *status == Some(ToolStatus::InProgress) {
+                    // A request can enter or leave the approval gate while its call is running.
+                    chat.held.is_empty().hash(&mut h);
+                }
+                if !group_open && *status == Some(ToolStatus::Completed) {
                     continue;
                 }
-                // The row is one line whatever its words: only open Details depend on the contents.
+                // A late input can add batch rows. Its output can add a failure or rollback note.
+                chat.transcript_cache.tool_payload_rev(slot).hash(&mut h);
+                view.units.hash(&mut h);
+                view.decimals.hash(&mut h);
                 title.hash(&mut h);
                 kind.hash(&mut h);
                 (input.is_some(), output.is_some()).hash(&mut h);
@@ -3179,7 +3190,6 @@ fn block_signature(chat: &AgentChat, view: &PanelView, ctx: &egui::Context, rang
                 }
                 details.is_open().hash(&mut h);
                 if details.is_open() {
-                    chat.transcript_cache.tool_payload_rev(slot).hash(&mut h);
                     output.as_ref().map(String::len).hash(&mut h);
                 }
             }
@@ -3256,40 +3266,7 @@ fn draw_conversation_block(
 
     if is_tool_run_item(&chat.items[n]) {
         let run = &chat.items[range.clone()];
-        ui_kit::assistant_tool_frame(ui, false, |ui| {
-            ui.spacing_mut().item_spacing.y = Tokens::get().space_2;
-            let has_collapsible = run.iter().any(|item| !tool_pinned_visible(item));
-            let mut open = true;
-            if run.len() >= 2 && has_collapsible {
-                let id = Id::unique(("agent_chat_tools", slot));
-                open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
-                if tool_group_header(ui, n, id, open, run, units) {
-                    open = !open;
-                    ui.data_mut(|d| d.insert_temp(id, open));
-                }
-            }
-            for (offset, next) in run.iter().enumerate() {
-                if !open && !tool_pinned_visible(next) {
-                    continue;
-                }
-                if let Item::Tool { title, kind, status, input, output, .. } = next {
-                    let words = summary::summary(title, input.as_ref(), output.as_deref(), *status == Some(ToolStatus::Completed), units);
-                    let call = ToolCall {
-                        title,
-                        summary: words.as_deref(),
-                        kind,
-                        status: *status,
-                        input: input.as_ref(),
-                        output: output.as_deref(),
-                        stamp: chat.stamp(n + offset),
-                        now,
-                        live: busy,
-                    };
-                    let item_slot = chat.evicted_items + (n + offset) as u64;
-                    tool_card(ui, n + offset, item_slot, &call);
-                }
-            }
-        });
+        activity::group(ui, chat, range, units, now, busy);
         // The answer's time goes after the cards when they end it.
         for k in n..n + run.len() {
             took_line(ui, &chat.stamp(k));
@@ -3403,19 +3380,7 @@ fn draw_conversation_block(
             }
         }
         Item::Tool { .. } => {}
-        Item::Plan(entries) => {
-            for (c, s) in entries {
-                let (color, filled) = match s.as_str() {
-                    "completed" => (t.accent, true),
-                    "in_progress" => (t.warning, true),
-                    _ => (t.text_dim, false),
-                };
-                ui.horizontal(|ui| {
-                    status_dot(ui, color, filled);
-                    ui.label(RichText::new(c).color(t.text_dim));
-                });
-            }
-        }
+        Item::Plan(entries) => activity::plan(ui, entries, busy && chat.items[n..].iter().all(|item| !matches!(item, Item::User { .. }))),
         Item::Permission { title, options, answer: given, plan, .. } => {
             let card = ui_kit::assistant_approval(
                 ui,
@@ -3516,12 +3481,8 @@ fn draw_conversation_block(
             }
             let card = ui_kit::assistant_approval(ui, tr!("ui.agent_chat_approval"), |ui| {
                 ui_kit::assistant_tool_detail(ui, |ui| {
-                    super::markdown_view::selectable(
-                        ui,
-                        egui::Label::new(RichText::new(crate::agent_label::card_title(solidcraft_ui_text::locale(), title)).size(t.font_caption))
-                            .wrap(),
-                        false,
-                    );
+                    let held = chat.held.iter().find(|held| held.id == *id).map(|held| (held.req.method.as_str(), &held.req.params));
+                    activity::approval(ui, title, held, units);
                 });
                 match given {
                     Some(true) => {
@@ -3562,53 +3523,57 @@ fn draw_conversation_block(
             }
         }
         Item::Changes { steps, summary, features, revision, history, undone } => {
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = t.space_6;
-                if !summary.is_empty() {
-                    ui_kit::assistant_tool_detail(ui, |ui| {
-                        ui.set_min_width(ui.available_width().max(0.0));
-                        ui.spacing_mut().item_spacing.y = t.space_2;
-                        for line in summary {
-                            let mut text = RichText::new(line.as_str()).color(t.text_dim).size(t.font_small);
-                            if *undone {
-                                text = text.strikethrough();
-                            }
-                            ui.add(egui::Label::new(text).truncate()).backing_on_hover_text(line.as_str());
+            let current = !*undone && revision.same(current) && view.undo_history.as_ref().is_some_and(|h| history.same(h));
+            ui_kit::assistant_tool_detail(ui, |ui| {
+                ui.set_min_width(ui.available_width().max(0.0));
+                ui.spacing_mut().item_spacing.y = t.space_4;
+                let text = if features.is_empty() {
+                    tr!("ui.agent_chat_changes", n = &steps.to_string())
+                } else {
+                    tr!("ui.agent_chat_model_changes", n = &features.len().to_string())
+                };
+                ui.add(egui::Label::new(RichText::new(text).semibold().size(t.font_label).color(t.text)).wrap());
+                for line in summary {
+                    let row = activity::change(ui, line, *undone);
+                    if current
+                        && view.model_view_visible
+                        && let Some(id) = line.feature.filter(|id| features.contains(id))
+                    {
+                        solidcraft_ui_registry::publish_target(&format!("agent_chat:change:{n}:{id}"), row.rect);
+                        if row.contains_pointer() {
+                            acc.hovered = Some(Hovered::Entity(entity_links::EntityRef {
+                                name: line.text.clone(),
+                                kind: entity_links::EntityKind::Feature,
+                                target: entity_links::EntityTarget::Feature { id },
+                            }));
                         }
-                    });
+                    }
                 }
-                ui.horizontal_wrapped(|ui| {
-                    let text = if features.is_empty() {
-                        tr!("ui.agent_chat_changes", n = &steps.to_string())
-                    } else {
-                        tr!("ui.agent_chat_model_changes", n = &features.len().to_string())
-                    };
-                    ui.label(RichText::new(text).color(t.text_dim).size(t.font_caption));
-                    if *undone {
-                        ui.label(RichText::new(tr!("ui.agent_chat_undone")).color(t.text_dim).size(t.font_caption));
-                    } else if revision.same(current) && view.undo_history.as_ref().is_some_and(|h| history.same(h)) {
+                if *undone {
+                    ui_kit::assistant_badge(ui, tr!("ui.agent_chat_undone"), ui_kit::AssistantTone::Neutral);
+                } else if current {
+                    ui.horizontal_wrapped(|ui| {
                         if !features.is_empty() && view.model_view_visible {
                             let label = if view.model_changes == Some(n) {
                                 tr!("ui.agent_chat_hide_model_changes")
                             } else {
                                 tr!("ui.agent_chat_show_model_changes")
                             };
-                            let b = ui_kit::button(ui, label, ui_kit::Button::Normal);
+                            let b = activity_button(ui, label, "eye");
                             solidcraft_ui_registry::publish_handle("agent_chat:model_changes", b.rect.center());
                             focused |= b.has_focus();
                             if b.clicked() {
                                 acc.toggle_model_changes = Some(n);
                             }
                         }
-                        let b = ui_kit::button(ui, tr!("ui.agent_chat_undo_changes"), ui_kit::Button::Normal)
-                            .backing_on_hover_text(tr!("ui.ai_undo_tip"));
+                        let b = activity_button(ui, tr!("ui.agent_chat_undo_changes"), "undo").backing_on_hover_text(tr!("ui.ai_undo_tip"));
                         solidcraft_ui_registry::publish_handle("agent_chat:undo", b.rect.center());
                         focused |= b.has_focus();
                         if b.clicked() {
                             acc.undo = Some(n);
                         }
-                    }
-                });
+                    });
+                }
             });
         }
         Item::Notice { text, error, .. } => {
@@ -4525,225 +4490,20 @@ fn add_menu(chat: &mut AgentChat, view: &PanelView, ui: &mut egui::Ui) {
     }
 }
 
-/// A tool call as its card shows it.
+/// The kit button owns a child UI. Reserve its width before that child starts so
+/// the parent can wrap the complete button, including a longer translation.
 #[cfg(not(target_arch = "wasm32"))]
-struct ToolCall<'a> {
-    /// The agent's title, shown when there are no words for the call.
-    title: &'a str,
-    /// What it did in words (#1457).
-    summary: Option<&'a str>,
-    kind: &'a str,
-    status: Option<ToolStatus>,
-    input: Option<&'a Value>,
-    output: Option<&'a str>,
-    /// When the call came in, the time now (ms), and whether the agent is still at it.
-    stamp: times::Stamp,
-    now: f64,
-    live: bool,
-}
-
-/// Longest raw text shown under a card's Details (characters).
-#[cfg(not(target_arch = "wasm32"))]
-const MAX_DETAIL: usize = 8000;
-
-/// Display text for a tool call and whether it should use monospace.
-#[cfg(not(target_arch = "wasm32"))]
-fn tool_label(title: &str, words: Option<&str>) -> (String, bool) {
-    if let Some(words) = words {
-        return (words.to_owned(), false);
+fn activity_button(ui: &mut egui::Ui, label: &str, icon: &str) -> egui::Response {
+    if ui_kit::icon_label_width(ui, label, Some(icon), false) > ui.available_size_before_wrap().x && ui.cursor().left() > ui.max_rect().left() {
+        ui.end_row();
     }
-    let head = title.split_whitespace().next().unwrap_or_default();
-    if crate::agent_label::is_mcp_id(head) {
-        return (crate::agent_label::name(head), false);
-    }
-    (summary::plain_title(title), true)
-}
-
-/// Summary of the currently active command in a collapsed tool run, preferring `InProgress`.
-#[cfg(not(target_arch = "wasm32"))]
-fn active_tool_label(items: &[Item], units: summary::Units<'_>) -> Option<String> {
-    let active = items.iter().find(|item| matches!(item, Item::Tool { status: Some(ToolStatus::InProgress), .. })).or_else(|| {
-        items.iter().find(|item| matches!(item, Item::Tool { status, .. } if !matches!(status, Some(ToolStatus::Completed | ToolStatus::Failed))))
-    });
-    let Some(Item::Tool { title, input, output, .. }) = active else {
-        return None;
-    };
-    let words = summary::summary(title, input.as_ref(), output.as_deref(), false, units);
-    let (label, _) = tool_label(title, words.as_deref());
-    let compact = compact_text(label.trim(), 60);
-    (!compact.is_empty()).then_some(compact)
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn header_click_label(ui: &mut egui::Ui, text: RichText, truncate: bool) -> egui::Response {
-    let mut label = egui::Label::new(text).sense(Sense::click()).selectable(false);
-    if truncate {
-        label = label.truncate();
-    }
-    ui.add(label).on_hover_cursor(egui::CursorIcon::PointingHand)
+    ui_kit::compact_icon_label_button(ui, label, icon, true)
 }
 
 /// Whether a transcript item belongs inside a collapsible tool-call run.
 #[cfg(not(target_arch = "wasm32"))]
 fn is_tool_run_item(item: &Item) -> bool {
     matches!(item, Item::Tool { .. })
-}
-
-/// Failed tool calls and tool calls waiting for approval stay visible even when their run is collapsed.
-#[cfg(not(target_arch = "wasm32"))]
-fn tool_pinned_visible(item: &Item) -> bool {
-    matches!(item, Item::Tool { status: Some(ToolStatus::Failed | ToolStatus::Pending), .. })
-}
-
-/// Single-click header for a run of two or more consecutive tool calls; returns whether it toggled.
-#[cfg(not(target_arch = "wasm32"))]
-fn tool_group_header(ui: &mut egui::Ui, n: usize, id: Id, open: bool, items: &[Item], units: summary::Units<'_>) -> bool {
-    let t = Tokens::get();
-    let count = items.iter().filter(|item| matches!(item, Item::Tool { .. })).count();
-    let failed = items.iter().filter(|item| matches!(item, Item::Tool { status: Some(ToolStatus::Failed), .. })).count();
-    let active = (!open).then(|| active_tool_label(items, units)).flatten();
-    ui.push_id(id, |ui| {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = t.space_4;
-            let (rect, _) = ui.allocate_exact_size(vec2(t.control_height, t.control_height), Sense::hover());
-            let tip = if open { tr!("ui.agent_chat_tools_hide") } else { tr!("ui.agent_chat_tools_show") };
-            let arrow = ui_kit::disclosure_button_at(ui, rect, open, tip);
-            solidcraft_ui_registry::publish_handle(&format!("agent_chat:tools:{n}"), arrow.rect.center());
-            let count_str = count.to_string();
-            let count_text = if count == 1 {
-                tr!("ui.agent_chat_tools_count_one", count = &count_str)
-            } else {
-                tr!("ui.agent_chat_tools_count_other", count = &count_str)
-            };
-            let mut toggled = arrow.clicked();
-            toggled |= header_click_label(ui, RichText::new(count_text).semibold().color(t.text).size(t.font_caption), false).clicked();
-            if failed > 0 {
-                let failed_str = failed.to_string();
-                let failed_text = if failed == 1 {
-                    tr!("ui.agent_chat_tools_failed_one", count = &failed_str)
-                } else {
-                    tr!("ui.agent_chat_tools_failed_other", count = &failed_str)
-                };
-                toggled |= header_click_label(ui, RichText::new("·").color(t.text_dim).size(t.font_small), false).clicked();
-                toggled |= header_click_label(ui, RichText::new(failed_text).color(t.error).size(t.font_small), false).clicked();
-            }
-            if let Some(active_name) = active {
-                toggled |= header_click_label(ui, RichText::new("·").color(t.text_dim).size(t.font_small), false).clicked();
-                toggled |= header_click_label(ui, RichText::new(&active_name).color(t.text_dim).size(t.font_small), true)
-                    .backing_on_hover_text(&active_name)
-                    .clicked();
-            }
-            toggled
-        })
-        .inner
-    })
-    .inner
-}
-
-/// A tool call as a card: its state and what it did in words on one line (the agent's own title
-/// when there are none); a click on the line unfolds Details, the raw arguments and what it
-/// returned.
-#[cfg(not(target_arch = "wasm32"))]
-fn tool_card(ui: &mut egui::Ui, n: usize, slot: u64, call: &ToolCall) {
-    let t = Tokens::get();
-    let status = call.status;
-    let (color, mark, state) = match status {
-        Some(ToolStatus::Completed) => (t.form_success, ui_kit::AssistantToolState::Done, "ui.ai_tool_done"),
-        Some(ToolStatus::Failed) => (t.error, ui_kit::AssistantToolState::Failed, "ui.ai_tool_failed"),
-        Some(ToolStatus::InProgress) => (t.accent, ui_kit::AssistantToolState::Running, "ui.ai_tool_running"),
-        _ => (t.text_dim, ui_kit::AssistantToolState::Pending, "ui.ai_tool_waiting"),
-    };
-    let details = call.input.is_some() || call.output.is_some();
-    ui_kit::assistant_tool_row(ui, status == Some(ToolStatus::Failed), |ui| {
-        ui.set_width(ui.available_width());
-        let id = Id::unique(("sc_agent_tool", slot));
-        let mut state_ = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false);
-        let head = ui.allocate_ui_with_layout(vec2(ui.available_width(), t.control_height + t.space_2), Layout::left_to_right(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = t.space_8;
-            ui_kit::assistant_tool_status(ui, mark);
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if details {
-                    let (rect, _) = ui.allocate_exact_size(vec2(t.space_14, t.space_14), Sense::hover());
-                    ui_kit::disclosure(ui.painter(), rect.center(), state_.is_open(), t.text_dim);
-                    ui.label(RichText::new(tr!("ui.ai_tool_details")).size(t.font_small).color(t.text_dim));
-                }
-                // A running call counts how long it has run ("running for 30 s").
-                let running = (call.live && status == Some(ToolStatus::InProgress)).then(|| times::running(&call.stamp, call.now)).flatten();
-                ui.label(RichText::new(running.as_deref().unwrap_or(tr_by_id(state))).size(t.font_small).color(color));
-                if !call.kind.is_empty() && call.kind != "other" {
-                    ui.label(RichText::new(call.kind).size(t.font_small).color(t.text_dim));
-                }
-                if running.is_none() {
-                    time_label(ui, n, &call.stamp, call.now);
-                }
-                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    let (label, monospace) = tool_label(call.title, call.summary);
-                    let mut text = RichText::new(label).size(t.font_caption).color(t.text);
-                    if monospace {
-                        text = text.monospace();
-                    }
-                    ui.add(egui::Label::new(text).truncate().selectable(false)).backing_on_hover_text(call.title);
-                });
-            });
-        });
-        let click = ui.interact(head.response.rect, id.with("head"), Sense::click());
-        solidcraft_ui_registry::publish_handle(&format!("agent_chat:tool:{n}"), head.response.rect.center());
-        if details && click.clicked() {
-            state_.toggle(ui);
-        }
-        if details {
-            click.backing_on_hover_text(tr!("ui.ai_tool_unfold"));
-        }
-        state_.show_body_unindented(ui, |ui| {
-            ui.indent(id.with("detail"), |ui| {
-                if let Some(input) = call.input {
-                    let text = serde_json::to_string_pretty(input).unwrap_or_default();
-                    let copy = tool_detail(ui, tr!("ui.ai_tool_arguments"), &text, id.with("in"));
-                    solidcraft_ui_registry::publish_handle(&format!("agent_chat:tool:{n}:copy:arguments"), copy.rect.center());
-                }
-                if let Some(o) = call.output {
-                    let copy = tool_detail(ui, tr!("ui.ai_tool_result"), o, id.with("out"));
-                    solidcraft_ui_registry::publish_handle(&format!("agent_chat:tool:{n}:copy:result"), copy.rect.center());
-                }
-            });
-        });
-    });
-}
-
-/// One part of a card's Details: a bounded, scrolling preview and a Copy action for the full text.
-#[cfg(not(target_arch = "wasm32"))]
-fn tool_detail(ui: &mut egui::Ui, heading: &str, text: &str, id: Id) -> egui::Response {
-    let t = Tokens::get();
-    let copy = ui
-        .horizontal(|ui| {
-            ui.label(RichText::new(heading).size(t.font_small).color(t.text_dim));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui_kit::button(ui, tr!("ui.agent_chat_copy"), ui_kit::Button::Small)).inner
-        })
-        .inner;
-    if copy.clicked() {
-        ui.ctx().copy_text(text.to_owned());
-    }
-    let shown: String =
-        if text.chars().count() > MAX_DETAIL { text.chars().take(MAX_DETAIL).chain(std::iter::once('…')).collect() } else { text.to_string() };
-    ui_kit::assistant_tool_detail(ui, |ui| {
-        ui.set_min_width(ui.available_width());
-        egui::ScrollArea::vertical().id_salt(id).max_height(180.0).show(ui, |ui| {
-            super::markdown_view::selectable(ui, egui::Label::new(RichText::new(shown).monospace().size(t.font_small)).wrap(), false);
-        });
-    });
-    copy
-}
-
-/// A small status mark drawn as a shape (no glyph a system font might lack): filled when the
-/// step is running or done, hollow while it waits.
-#[cfg(not(target_arch = "wasm32"))]
-fn status_dot(ui: &mut egui::Ui, color: Color32, filled: bool) {
-    let (r, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
-    if filled {
-        ui.painter().circle_filled(r.center(), 4.0, color);
-    } else {
-        ui.painter().circle_stroke(r.center(), 3.5, Stroke::new(1.2, color));
-    }
 }
 
 /// A custom command as the picker shows it: the program's file name and its arguments, cut short.

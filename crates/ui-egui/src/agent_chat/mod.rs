@@ -20,6 +20,8 @@
 pub mod acp;
 #[cfg(not(target_arch = "wasm32"))]
 mod acp_client;
+#[cfg(not(target_arch = "wasm32"))]
+mod activity;
 pub mod agents;
 #[cfg(not(target_arch = "wasm32"))]
 mod api_client;
@@ -360,7 +362,7 @@ pub enum Item {
     /// right after it ([`UndoMark::revision`]).
     Changes {
         steps: usize,
-        summary: Vec<String>,
+        summary: Vec<ChangeLine>,
         features: Vec<u64>,
         revision: Revision,
         history: Revision,
@@ -2809,9 +2811,9 @@ const MAX_CHANGES_SUMMARY: usize = 8;
 /// [`changed_note`] (for telling the agent about manual edits) and [`turn_diff_summary`] (for the
 /// per-turn Undo card).
 #[derive(Debug, Default)]
-struct DocumentDiff {
+struct DocumentDiff<'a> {
     params: Vec<ParamChange>,
-    features: Vec<FeatureChange>,
+    features: Vec<FeatureChange<'a>>,
     marker: Option<MarkerChange>,
 }
 
@@ -2822,11 +2824,43 @@ enum ParamChange {
     Removed { name: String, model: bool },
 }
 
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+enum ChangeKind {
+    Added,
+    Edited,
+    Removed,
+}
+
+/// The bridge and control channel still receive the original diff strings. The
+/// panel also keeps each feature's icon and identity from the relevant snapshot.
+#[derive(Clone, Debug, Hash, serde::Serialize)]
+#[serde(transparent)]
+pub struct ChangeLine {
+    text: String,
+    #[serde(skip)]
+    change: Option<ChangeKind>,
+    #[serde(skip)]
+    icon: &'static str,
+    #[serde(skip)]
+    feature: Option<u64>,
+}
+
+impl ChangeLine {
+    fn new(change: ChangeKind, label: &str, icon: &'static str, feature: Option<u64>) -> Self {
+        let prefix = match change {
+            ChangeKind::Added => "+ ",
+            ChangeKind::Edited => "~ ",
+            ChangeKind::Removed => "- ",
+        };
+        Self { text: format!("{prefix}{label}"), change: Some(change), icon, feature }
+    }
+}
+
 #[derive(Debug)]
-enum FeatureChange {
-    Added { name: String, kind: &'static str },
-    Edited { name: String, kind: &'static str },
-    Removed { name: String, kind: &'static str },
+struct FeatureChange<'a> {
+    name: String,
+    feature: &'a solidcraft_engine::doc::Feature,
+    change: ChangeKind,
 }
 
 #[derive(Debug)]
@@ -2835,7 +2869,7 @@ enum MarkerChange {
     End,
 }
 
-fn diff_documents(seen: &solidcraft_engine::doc::Document, now: &solidcraft_engine::doc::Document) -> DocumentDiff {
+fn diff_documents<'a>(seen: &'a solidcraft_engine::doc::Document, now: &'a solidcraft_engine::doc::Document) -> DocumentDiff<'a> {
     use solidcraft_engine::doc::Feature;
     use std::collections::HashMap;
     if seen == now {
@@ -2867,15 +2901,14 @@ fn diff_documents(seen: &solidcraft_engine::doc::Document, now: &solidcraft_engi
         .iter()
         .filter_map(|f| match before_features.get(&f.id) {
             Some(old) if *old == f => None,
-            Some(_) => Some(FeatureChange::Edited { name: feature_name(f), kind: f.kind.base_name() }),
-            None => Some(FeatureChange::Added { name: feature_name(f), kind: f.kind.base_name() }),
+            Some(_) => Some(FeatureChange { name: feature_name(f), feature: f, change: ChangeKind::Edited }),
+            None => Some(FeatureChange { name: feature_name(f), feature: f, change: ChangeKind::Added }),
         })
-        .chain(
-            seen.features
-                .iter()
-                .filter(|f| !after_features.contains_key(&f.id))
-                .map(|f| FeatureChange::Removed { name: feature_name(f), kind: f.kind.base_name() }),
-        )
+        .chain(seen.features.iter().filter(|f| !after_features.contains_key(&f.id)).map(|f| FeatureChange {
+            name: feature_name(f),
+            feature: f,
+            change: ChangeKind::Removed,
+        }))
         .collect();
     let marker = (seen.marker != now.marker).then(|| match now.marker.and_then(|i| now.features.get(i)) {
         Some(f) => MarkerChange::Before(feature_name(f)),
@@ -2894,40 +2927,40 @@ fn feature_label(name: &str, kind: &str) -> String {
 /// Concise, bounded per-turn design diff lines for the Undo card: added/edited/removed features,
 /// parameter changes (skipping auto-generated model parameters added or removed alongside features),
 /// and History marker movement.
-fn turn_diff_summary(before: &solidcraft_engine::doc::Document, after: &solidcraft_engine::doc::Document) -> Vec<String> {
+fn turn_diff_summary(before: &solidcraft_engine::doc::Document, after: &solidcraft_engine::doc::Document) -> Vec<ChangeLine> {
     let diff = diff_documents(before, after);
     let mut lines = Vec::new();
-    for feature in diff.features {
-        lines.push(match feature {
-            FeatureChange::Added { name, kind } => format!("+ {}", feature_label(&name, kind)),
-            FeatureChange::Edited { name, kind } => format!("~ {}", feature_label(&name, kind)),
-            FeatureChange::Removed { name, kind } => format!("- {}", feature_label(&name, kind)),
-        });
+    for FeatureChange { name, feature, change } in diff.features {
+        let label = feature_label(&name, feature.kind.base_name());
+        let id = (change != ChangeKind::Removed).then_some(feature.id);
+        lines.push(ChangeLine::new(change, &label, crate::timeline::icon_of(&feature.kind), id));
     }
     for param in diff.params {
-        match param {
-            ParamChange::Added { name, expr, model: false } => lines.push(format!("+ {name} = {expr}")),
-            ParamChange::Edited { name, old, new } => lines.push(format!("~ {name}: {old} -> {new}")),
-            ParamChange::Removed { name, model: false } => lines.push(format!("- {name}")),
-            ParamChange::Added { model: true, .. } | ParamChange::Removed { model: true, .. } => {}
-        }
+        let (change, label) = match param {
+            ParamChange::Added { name, expr, model: false } => (ChangeKind::Added, format!("{name} = {expr}")),
+            ParamChange::Edited { name, old, new } => (ChangeKind::Edited, format!("{name}: {old} -> {new}")),
+            ParamChange::Removed { name, model: false } => (ChangeKind::Removed, name),
+            ParamChange::Added { model: true, .. } | ParamChange::Removed { model: true, .. } => continue,
+        };
+        lines.push(ChangeLine::new(change, &label, "params", None));
     }
     if let Some(marker) = diff.marker {
-        lines.push(match marker {
-            MarkerChange::Before(name) => format!("~ History marker before {name}"),
-            MarkerChange::End => "~ History marker at end".into(),
-        });
+        let label = match marker {
+            MarkerChange::Before(name) => format!("History marker before {name}"),
+            MarkerChange::End => "History marker at end".into(),
+        };
+        lines.push(ChangeLine::new(ChangeKind::Edited, &label, "rollback", None));
     }
     if lines.len() > MAX_CHANGES_SUMMARY {
         let kept = MAX_CHANGES_SUMMARY.saturating_sub(1);
         let more = lines.len() - kept;
         lines.truncate(kept);
-        lines.push(tr!("ui.agent_chat_ctx_more", n = &more.to_string()));
+        lines.push(ChangeLine { text: tr!("ui.agent_chat_ctx_more", n = &more.to_string()), change: None, icon: "", feature: None });
     }
     lines
 }
 
-fn turn_summary(turn: &Turn, now: &solidcraft_engine::doc::Document) -> Vec<String> {
+fn turn_summary(turn: &Turn, now: &solidcraft_engine::doc::Document) -> Vec<ChangeLine> {
     turn.start.get::<solidcraft_engine::doc::Document>().map_or_else(Vec::new, |before| turn_diff_summary(&before, now))
 }
 
@@ -2964,10 +2997,10 @@ fn changed_note(seen: &solidcraft_engine::doc::Document, now: &solidcraft_engine
     let features: Vec<String> = diff
         .features
         .into_iter()
-        .map(|f| match f {
-            FeatureChange::Edited { name, .. } => format!("{name} (edited)"),
-            FeatureChange::Added { name, .. } => format!("{name} (new)"),
-            FeatureChange::Removed { name, .. } => format!("{name} (removed)"),
+        .map(|FeatureChange { name, change, .. }| match change {
+            ChangeKind::Edited => format!("{name} (edited)"),
+            ChangeKind::Added => format!("{name} (new)"),
+            ChangeKind::Removed => format!("{name} (removed)"),
         })
         .collect();
     if !features.is_empty() {

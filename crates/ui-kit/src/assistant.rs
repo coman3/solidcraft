@@ -233,10 +233,22 @@ pub fn assistant_tool_frame<R>(ui: &mut Ui, failed: bool, add: impl FnOnce(&mut 
 /// Individual tool-row surface, retaining a failed row's tint inside a shared group.
 #[cfg(any(not(target_arch = "wasm32"), test))]
 pub fn assistant_tool_row<R>(ui: &mut Ui, failed: bool, add: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
+    assistant_activity_row(ui, if failed { AssistantToolState::Failed } else { AssistantToolState::Done }, add)
+}
+
+/// Keep the running operation visible against the resting rows in an activity group.
+#[cfg(any(not(target_arch = "wasm32"), test))]
+pub fn assistant_activity_row<R>(ui: &mut Ui, state: AssistantToolState, add: impl FnOnce(&mut Ui) -> R) -> InnerResponse<R> {
     let t = Tokens::get();
+    let fill = match state {
+        AssistantToolState::Running => t.accent_soft,
+        AssistantToolState::Failed => t.form_error_fill,
+        AssistantToolState::Pending => t.dialog_footer,
+        AssistantToolState::Done => t.dialog_body,
+    };
     crate::Container::show_backing(
         ui,
-        egui::Frame::NONE.fill(if failed { t.form_error_fill } else { t.dialog_body }).corner_radius(t.control_radius),
+        egui::Frame::NONE.fill(fill).corner_radius(t.control_radius).inner_margin(egui::Margin::symmetric(t.space_8 as i8, t.space_4 as i8)),
         add,
     )
 }

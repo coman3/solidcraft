@@ -314,7 +314,9 @@ pub(crate) fn set_timeline_feature_hover(app: &mut SolveApp, feature: Option<u64
     if feature.is_some() {
         app.tree.content.last_feature = None;
         app.viewport.hover_feature = feature;
-    } else if app.tree.content.last_feature.is_none() {
+    } else if app.tree.content.last_feature.is_none() && app.agent_chat.link_hover.feature.is_none() {
+        // History can paint after the Assistant. Leave its feature preview to
+        // the owner, which clears it on pointer exit or a revision change.
         app.viewport.hover_feature = None;
     }
 }
