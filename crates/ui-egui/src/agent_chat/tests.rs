@@ -8909,11 +8909,47 @@ fn a_tool_card_shows_its_summary_and_keeps_the_json_behind_details() {
     h.call("ui.click", json!({"x": card.x, "y": card.y}));
     h.frames(3);
     assert!(h.widget("Arguments").is_some() && h.widget(&pretty).is_some(), "the arguments unfold");
+    assert!(handle_at(&format!("agent_chat:tool:{n}:copy:result")).is_none(), "one preview at a time");
+    click_at(&mut h, handle_at(&format!("agent_chat:tool:{n}:tab:result")).unwrap(), egui::PointerButton::Primary);
+    h.frames(4);
     let formatted = serde_json::to_string_pretty(&serde_json::from_str::<Value>(output).unwrap()).unwrap();
     assert!(h.widget("Result").is_some() && h.widget(&formatted).is_some(), "the result is indented too");
     let copy = handle_at(&format!("agent_chat:tool:{n}:copy:result")).unwrap();
     click_at(&mut h, copy, egui::PointerButton::Primary);
     assert_eq!(copied_text(&h).as_deref(), Some(output), "copy keeps the original result");
+}
+
+#[test]
+fn expanded_batch_scroller_uses_the_whole_card_and_preserves_the_selected_tab() {
+    use solidcraft_ui_registry::{handle_at, rect_of};
+    let mut h = narrow_chat();
+    resize_chat(&mut h, 750.);
+    let commands = vec![json!({"command":"sketch.line"}); 18];
+    h.app.agent_chat.push(Item::Tool {
+        id: "batch".into(),
+        title: "batch".into(),
+        kind: "other".into(),
+        status: Some(ToolStatus::Completed),
+        input: Some(json!({"commands":commands})),
+        output: Some(r#"{"completed":18}"#.into()),
+    });
+    h.frames(5);
+    let click = |h: &mut crate::scenario::Harness, handle: &str| {
+        click_at(h, handle_at(handle).unwrap(), egui::PointerButton::Primary);
+        h.frames(18);
+    };
+    click(&mut h, "agent_chat:tool:0");
+    let steps = rect_of("agent_chat:tool:0:steps").unwrap();
+    let pane = rect_of("agent_chat:tool:0:pane:arguments").unwrap();
+    assert!((steps.right() - pane.right()).abs() <= 16., "{steps:?} vs {pane:?}");
+    assert!(steps.bottom() < pane.top());
+    click(&mut h, "agent_chat:tool:0:tab:result");
+    let result = rect_of("agent_chat:tool:0:pane:result").unwrap();
+    assert!(result.height() < pane.height() * 0.5, "short JSON fits its three lines: {result:?} vs {pane:?}");
+    assert!(handle_at("agent_chat:tool:0:copy:arguments").is_none());
+    click(&mut h, "agent_chat:tool:0");
+    click(&mut h, "agent_chat:tool:0");
+    assert!(handle_at("agent_chat:tool:0:copy:result").is_some());
 }
 
 #[test]
@@ -8943,7 +8979,7 @@ fn run_script_shows_numbered_source_and_copies_each_tab_verbatim() {
     h.frames(32);
     let preview = rect_of("agent_chat:tool:1:pane:source").unwrap();
     let area = rect_of("agent_chat:conversation").unwrap();
-    assert!(preview.height() > area.height() * 0.6);
+    assert!(preview.height() > area.height() * 0.6 && preview.height() < area.height());
     assert!(area.contains(rect_of("agent_chat:tool:1").unwrap().center()), "the command stays above its source");
     assert!(preview.top() > rect_of("agent_chat:tool:1").unwrap().bottom());
     assert!(h.widget(&source).is_some(), "unescaped source with real newlines");
@@ -8955,6 +8991,35 @@ fn run_script_shows_numbered_source_and_copies_each_tab_verbatim() {
         click(&mut h, &format!("agent_chat:tool:1:copy:{key}"));
         assert_eq!(copied_text(&h), Some(expected));
     }
+}
+
+#[test]
+fn script_preview_fits_short_source_and_resizes_for_wrapped_results() {
+    use solidcraft_ui_registry::{handle_at, rect_of};
+    let mut h = narrow_chat();
+    resize_chat(&mut h, 420.);
+    h.app.agent_chat.push(Item::Tool {
+        id: "short-script".into(),
+        title: "solidcraft-app: run_script".into(),
+        kind: "execute".into(),
+        status: Some(ToolStatus::Completed),
+        input: Some(json!({"source": "return 42;"})),
+        output: Some("Measured plate dimensions. ".repeat(120)),
+    });
+    h.frames(5);
+    let click = |h: &mut crate::scenario::Harness, name: &str| {
+        click_at(h, handle_at(name).unwrap(), egui::PointerButton::Primary);
+        h.frames(20);
+    };
+    click(&mut h, "agent_chat:tool:0");
+    let source = rect_of("agent_chat:tool:0:pane:source").unwrap();
+    let area = rect_of("agent_chat:conversation").unwrap();
+    assert!(source.height() < area.height() * 0.2, "single-line script: {source:?}");
+    click(&mut h, "agent_chat:tool:0:tab:result");
+    let result = rect_of("agent_chat:tool:0:pane:result").unwrap();
+    assert!(result.height() > area.height() * 0.6 && result.height() < area.height(), "wrapped output: {result:?} vs {area:?}");
+    click(&mut h, "agent_chat:tool:0:tab:source");
+    assert_eq!(rect_of("agent_chat:tool:0:pane:source").unwrap().height(), source.height());
 }
 
 #[test]
@@ -8985,11 +9050,15 @@ fn tool_details_copy_complete_arguments_and_results() {
         h.frames(4);
         let area = solidcraft_ui_registry::rect_of("agent_chat:conversation").unwrap();
         let args = solidcraft_ui_registry::rect_of("agent_chat:tool:0:pane:arguments").unwrap();
-        let result = solidcraft_ui_registry::rect_of("agent_chat:tool:0:pane:result").unwrap();
-        assert!(args.height() + result.height() > area.height() * 0.6, "long previews use the transcript height");
-        assert!(args.bottom() < result.top());
+        assert!(args.height() > area.height() * 0.6, "long previews use the transcript height");
+        assert!(solidcraft_ui_registry::rect_of("agent_chat:tool:0:pane:result").is_none());
         let undo = h.app.session.undo.len();
         for (field, expected) in [("arguments", &pretty), ("result", &output)] {
+            let tab = handle_at(&format!("agent_chat:tool:0:tab:{field}")).unwrap();
+            click_at(&mut h, tab, egui::PointerButton::Primary);
+            h.frames(4);
+            let area = solidcraft_ui_registry::rect_of(&format!("agent_chat:tool:0:pane:{field}")).unwrap();
+            assert!((area.height() - args.height()).abs() < 1., "both tabs use the full pane");
             let at = handle_at(&format!("agent_chat:tool:0:copy:{field}")).expect("each tool field has a Copy action");
             assert!(solidcraft_ui_registry::rect_of("agent_chat:conversation").unwrap().contains(at), "Copy remains visible");
             click_at(&mut h, at, egui::PointerButton::Primary);
@@ -9050,6 +9119,8 @@ fn a_screenshot_card_hides_the_path_until_details() {
     let card = handle_at(&format!("agent_chat:tool:{n}")).expect("the card");
     h.call("ui.click", json!({"x": card.x, "y": card.y}));
     h.frames(3);
+    click_at(&mut h, handle_at(&format!("agent_chat:tool:{n}:tab:result")).unwrap(), egui::PointerButton::Primary);
+    h.frames(4);
     assert!(h.widget("Result").is_some() && h.widget(path).is_some(), "Details holds the full path");
 }
 
@@ -13380,7 +13451,7 @@ fn open_offscreen_tool_details_remeasures_on_payload_update_via_revision() {
         title: "inspect.measure".into(),
         kind: "other".into(),
         status: Some(ToolStatus::Completed),
-        input: Some(json!({"step": 1})),
+        input: None,
         output: Some("1234567890".into()),
     });
     for n in 2..120 {

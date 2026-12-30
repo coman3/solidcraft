@@ -188,11 +188,12 @@ the cut icon from History.
   and keeps running, waiting and failed calls visible. Hover over an icon for its summary.
 - A batch lists the requested steps in order. A long preview keeps the final step visible
   and counts any skipped rows. A failed step or rollback appears when the tool reports it.
-  Open **Details** to inspect the arguments and result below the command. Long
-  fields scroll independently. The preview indents JSON and highlights keys and
-  values. **Copy** on the result copies the received text with its original spacing.
-  For scripts, the **Source** tab shows the TypeScript with line numbers.
-  Switch to **Arguments** for the complete request or **Result** for the response.
+  Open **Details** below the command. Choose **Arguments** for the request or
+  **Result** for the response. The preview fits the text up to the available
+  chat height. Each tab keeps its own scroll position. The preview indents JSON
+  and highlights keys and values. **Copy** copies the active tab,
+  preserving the original spacing of results. Scripts open on **Source**, which
+  shows the TypeScript with line numbers.
   The chat retains up to 16 KiB of result text per call. An ellipsis marks a cut.
 - In Ask mode, review the proposed command or batch in the approval card. SolidCraft
   uses the request it received for this preview. The permission choices and turn limit

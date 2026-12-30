@@ -374,7 +374,7 @@ fn card(
         ui.set_width(ui.available_width().max(0.0));
         let head = ui.vertical(|ui| {
             ui.spacing_mut().item_spacing = vec2(t.space_8, t.space_2);
-            ui.horizontal(|ui| {
+            let heading = ui.horizontal(|ui| {
                 let r = draw_icon(ui, icon(call.title, call.input), t.control_height);
                 solidcraft_ui_registry::publish_rect(&format!("agent_chat:tool:{n}:icon"), r.rect);
                 ui.vertical(|ui| {
@@ -406,19 +406,23 @@ fn card(
                 }
                 let more = !preview && expanded.is_open();
                 if more {
-                    egui::ScrollArea::vertical()
+                    let area = egui::ScrollArea::vertical()
                         .id_salt(id.with("steps"))
+                        .auto_shrink([false, true])
                         .max_height((viewport * 0.2).max(t.space_24))
                         .min_scrolled_height((viewport * 0.2).max(t.space_24))
                         .show(ui, |ui| {
+                            ui.set_min_width(ui.available_width().max(0.));
                             steps(ui, cmd, units, 24, true);
                         });
+                    solidcraft_ui_registry::publish_rect(&format!("agent_chat:tool:{n}:steps"), area.inner_rect);
                 } else if !call.reviewing {
                     steps(ui, cmd, units, PREVIEW_STEPS, false);
                 }
             }
+            heading.response.rect
         });
-        let click = ui.interact(head.response.rect, id.with("head"), Sense::click());
+        let click = ui.interact(head.inner, id.with("head"), Sense::click());
         let clicked = click.clicked();
         click.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), format!("{label} · {status}")));
         let click = if details || preview { click.on_hover_cursor(egui::CursorIcon::PointingHand) } else { click };
@@ -434,7 +438,7 @@ fn card(
         if preview {
             return clicked;
         }
-        solidcraft_ui_registry::publish_target(&format!("agent_chat:tool:{n}"), head.response.rect);
+        solidcraft_ui_registry::publish_target(&format!("agent_chat:tool:{n}"), head.inner);
         let reveal = id.with("reveal");
         if details && clicked {
             expanded.toggle(ui);
@@ -598,42 +602,63 @@ fn numbered_source(ui: &mut Ui, galley: std::sync::Arc<egui::Galley>, gutter: f3
     });
 }
 
-fn script_details(ui: &mut Ui, call: &Call<'_>, source: &str, id: Id, n: usize, room: f32) {
+/// One preview at a time. The tab identity and its scroll position survive
+/// a late tool result, switching tabs and reopening Details.
+fn tool_details(ui: &mut Ui, call: &Call<'_>, id: Id, n: usize, room: f32) {
     let t = Tokens::get();
+    let source = call
+        .input
+        .and_then(|input| input.get("source"))
+        .and_then(Value::as_str)
+        .filter(|s| s.len() <= super::MAX_TOOL_INPUT && (call.title.contains("run_script") || s.contains('\n')));
     let labels = [tr!("ui.ai_tool_source"), tr!("ui.ai_tool_arguments"), tr!("ui.ai_tool_result")];
     let keys = ["source", "arguments", "result"];
-    let targets = keys.map(|key| format!("agent_chat:tool:{n}:tab:{key}"));
-    let len = if call.output.is_some() { 3 } else { 2 };
+    let range = (if source.is_some() {
+        0
+    } else if call.input.is_some() {
+        1
+    } else {
+        2
+    })..(if call.output.is_some() { 3 } else { 2 });
+    if range.is_empty() {
+        return;
+    }
     let state = id.with("detail_tab");
-    let mut tab = ui.data(|d| d.get_temp::<usize>(state)).unwrap_or(0).min(len - 1);
+    let saved = ui.data(|d| d.get_temp::<usize>(state)).unwrap_or(range.start);
+    let mut selected = saved.clamp(range.start, range.end - 1) - range.start;
     let copy = ui
         .horizontal(|ui| {
             let width = (ui.available_width() - t.space_24 * 2.5).max(t.space_24);
             ui.allocate_ui(vec2(width, t.control_height), |ui| {
                 ui.set_width(width);
-                let labels = &labels[..len];
+                if range.len() == 1 {
+                    ui.add(egui::Label::new(RichText::new(labels[range.start]).semibold().size(t.font_caption)).truncate());
+                    return;
+                }
+                let targets = keys.map(|key| format!("agent_chat:tool:{n}:tab:{key}"));
                 if ui_kit::segmented(
                     ui,
-                    &mut tab,
-                    labels,
+                    &mut selected,
+                    &labels[range.clone()],
                     ui_kit::Segments {
-                        targets: &targets.each_ref().map(String::as_str)[..len],
+                        targets: &targets.each_ref().map(String::as_str)[range.clone()],
                         small: true,
                         proportional: true,
                         ..Default::default()
                     },
                 ) {
-                    ui.data_mut(|d| d.insert_temp(state, tab));
+                    ui.data_mut(|d| d.insert_temp(state, range.start + selected));
                 }
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui_kit::button(ui, tr!("ui.agent_chat_copy"), ui_kit::Button::Small)).inner
         })
         .inner;
+    let tab = range.start + selected;
     let key = keys[tab];
     solidcraft_ui_registry::publish_handle(&format!("agent_chat:tool:{n}:copy:{key}"), copy.rect.center());
     let args;
     let raw = match tab {
-        0 => source,
+        0 => source.unwrap_or_default(),
         1 => {
             args = call.input.and_then(|v| serde_json::to_string_pretty(v).ok()).unwrap_or_default();
             &args
@@ -645,7 +670,7 @@ fn script_details(ui: &mut Ui, call: &Call<'_>, source: &str, id: Id, n: usize, 
     }
     let gutter = if tab == 0 { t.space_24 + t.space_16 } else { 0. };
     let mut job = match tab {
-        0 => source_job(source),
+        0 => source_job(raw),
         1 => preview_job(raw, true),
         _ => pretty_result(raw).map_or_else(|| preview_job(raw, false), |json| preview_job(&json, true)),
     };
@@ -654,77 +679,15 @@ fn script_details(ui: &mut Ui, call: &Call<'_>, source: &str, id: Id, n: usize, 
     let height = (room - t.control_height - t.space_24).max(t.space_24 * 2.);
     let pane = ui_kit::assistant_tool_detail(ui, |ui| {
         ui.set_min_width(ui.available_width().max(0.0));
-        egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt(id.with(key)).max_height(height).min_scrolled_height(height).show(
-            ui,
-            |ui| {
-                if tab == 0 {
-                    numbered_source(ui, galley, gutter);
-                } else {
-                    super::markdown_view::selectable(ui, egui::Label::new(galley).wrap(), false);
-                }
-            },
-        );
+        egui::ScrollArea::vertical().auto_shrink([false, true]).id_salt(id.with(key)).max_height(height).min_scrolled_height(height).show(ui, |ui| {
+            if tab == 0 {
+                numbered_source(ui, galley, gutter);
+            } else {
+                super::markdown_view::selectable(ui, egui::Label::new(galley).wrap(), false);
+            }
+        });
     });
     solidcraft_ui_registry::publish_rect(&format!("agent_chat:tool:{n}:pane:{key}"), pane.response.rect);
-}
-
-fn tool_details(ui: &mut Ui, call: &Call<'_>, id: Id, n: usize, room: f32) {
-    let t = Tokens::get();
-    if let Some(source) = call.input.and_then(|input| input.get("source")).and_then(Value::as_str)
-        && source.len() <= super::MAX_TOOL_INPUT
-        && (call.title.contains("run_script") || source.contains('\n'))
-    {
-        return script_details(ui, call, source, id, n, room);
-    }
-    let arguments = call.input.and_then(|v| serde_json::to_string_pretty(v).ok());
-    let result = call.output.and_then(pretty_result);
-    let fields = [
-        ("arguments", tr!("ui.ai_tool_arguments"), arguments.as_deref(), arguments.as_deref()),
-        ("result", tr!("ui.ai_tool_result"), call.output, result.as_deref()),
-    ];
-    let mut panes = Vec::new();
-    for (key, heading, raw, formatted) in fields {
-        let Some(raw) = raw else { continue };
-        let mut job = preview_job(formatted.unwrap_or(raw), formatted.is_some());
-        job.wrap.max_width = (ui.available_width() - t.space_24 - t.space_8).max(t.space_24);
-        let galley = ui.painter().layout_job(job);
-        panes.push((key, heading, raw, galley));
-    }
-    let count = panes.len() as f32;
-    let room = (room - count * (t.control_height + t.space_24)).max(count * t.space_24 * 2.0);
-    // Share the available height evenly, giving any space a short field
-    // doesn't need to its longer neighbour.
-    let half = room * 0.5;
-    let short = panes.iter().map(|p| p.3.size().y).fold(half, f32::min);
-    for (key, heading, raw, galley) in panes {
-        let height = if count == 1.0 {
-            room
-        } else if galley.size().y <= half {
-            half
-        } else {
-            room - short
-        };
-        let copy = ui
-            .horizontal(|ui| {
-                ui.label(RichText::new(heading).semibold().size(t.font_caption).color(t.form_ink));
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui_kit::button(ui, tr!("ui.agent_chat_copy"), ui_kit::Button::Small)).inner
-            })
-            .inner;
-        solidcraft_ui_registry::publish_handle(&format!("agent_chat:tool:{n}:copy:{key}"), copy.rect.center());
-        if copy.clicked() {
-            ui.ctx().copy_text(raw.to_owned());
-        }
-        let pane = ui_kit::assistant_tool_detail(ui, |ui| {
-            ui.set_min_width(ui.available_width().max(0.0));
-            egui::ScrollArea::vertical().auto_shrink([false, true]).id_salt(id.with(key)).max_height(height).min_scrolled_height(height).show(
-                ui,
-                |ui| {
-                    super::markdown_view::selectable(ui, egui::Label::new(galley).wrap(), false);
-                },
-            );
-        });
-        solidcraft_ui_registry::publish_rect(&format!("agent_chat:tool:{n}:pane:{key}"), pane.response.rect);
-    }
 }
 
 /// One line of the actual document diff. An undone edit stays legible but
