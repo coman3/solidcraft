@@ -2869,6 +2869,7 @@ fn scroll_while_selecting(ui: &egui::Ui) {
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct TranscriptLayoutKey {
+    height_px: i32,
     width_px: i32,
     ppp_pct: i32,
     dark: bool,
@@ -3043,6 +3044,7 @@ fn block_signature(chat: &AgentChat, view: &PanelView, ctx: &egui::Context, rang
                 }
                 details.is_open().hash(&mut h);
                 if details.is_open() {
+                    ctx.data(|d| d.get_temp::<usize>(tool_id.with("detail_tab"))).hash(&mut h);
                     output.as_ref().map(String::len).hash(&mut h);
                 }
             }
@@ -3521,6 +3523,7 @@ fn conversation_in_viewport(
     let busy = chat.state() == State::Busy;
 
     let key = TranscriptLayoutKey {
+        height_px: ui.clip_rect().height().round() as i32,
         width_px: (ui.available_width().max(0.0) * 100.0).round() as i32,
         ppp_pct: (ui.ctx().pixels_per_point() * 100.0).round() as i32,
         dark: solidcraft_theme::is_dark(),

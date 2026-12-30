@@ -7520,7 +7520,7 @@ fn gallery_centres_a_thread_image_and_resets_zoom_between_turns() {
         ]
     }}});
     let Some(acp::Incoming::Tool { id, pictures, .. }) = acp::parse(&update.to_string()) else { panic!() };
-    assert_eq!(pictures, [png.clone()]);
+    assert_eq!(pictures.as_slice(), std::slice::from_ref(&png));
     chat.on_event(Event::ToolPictures { id, pictures });
     chat.push(message("Round the corners"));
     chat.gallery = Gallery::open(chat, 2, 0);
@@ -8909,7 +8909,52 @@ fn a_tool_card_shows_its_summary_and_keeps_the_json_behind_details() {
     h.call("ui.click", json!({"x": card.x, "y": card.y}));
     h.frames(3);
     assert!(h.widget("Arguments").is_some() && h.widget(&pretty).is_some(), "the arguments unfold");
-    assert!(h.widget("Result").is_some() && h.widget(output).is_some(), "and what it returned");
+    let formatted = serde_json::to_string_pretty(&serde_json::from_str::<Value>(output).unwrap()).unwrap();
+    assert!(h.widget("Result").is_some() && h.widget(&formatted).is_some(), "the result is indented too");
+    let copy = handle_at(&format!("agent_chat:tool:{n}:copy:result")).unwrap();
+    click_at(&mut h, copy, egui::PointerButton::Primary);
+    assert_eq!(copied_text(&h).as_deref(), Some(output), "copy keeps the original result");
+}
+
+#[test]
+fn run_script_shows_numbered_source_and_copies_each_tab_verbatim() {
+    use solidcraft_ui_registry::{handle_at, rect_of};
+    let mut h = narrow_chat();
+    resize_chat(&mut h, 500.);
+    let source = "// 北側の穴\nconst plates = inspect.measure({});\n".repeat(44);
+    let args = json!({"source": source, "deltas": false});
+    let output = r#"{"step":1,"command":"appearance.assign"}"#;
+    h.app.agent_chat.push(Item::Agent { thought: false, text: "Earlier work\n".repeat(55) });
+    h.app.agent_chat.push(Item::Tool {
+        id: "script".into(),
+        title: "solidcraft-app: run_script".into(),
+        kind: "execute".into(),
+        status: Some(ToolStatus::Completed),
+        input: Some(args.clone()),
+        output: Some(output.into()),
+    });
+    h.app.agent_chat.push(Item::Agent { thought: false, text: "More context\n".repeat(6) });
+    h.frames(4);
+    let click = |h: &mut crate::scenario::Harness, name: &str| {
+        let at = handle_at(name).unwrap_or_else(|| panic!("{name} is visible"));
+        click_at(h, at, egui::PointerButton::Primary);
+    };
+    click(&mut h, "agent_chat:tool:1");
+    h.frames(32);
+    let preview = rect_of("agent_chat:tool:1:pane:source").unwrap();
+    let area = rect_of("agent_chat:conversation").unwrap();
+    assert!(preview.height() > area.height() * 0.6);
+    assert!(area.contains(rect_of("agent_chat:tool:1").unwrap().center()), "the command stays above its source");
+    assert!(preview.top() > rect_of("agent_chat:tool:1").unwrap().bottom());
+    assert!(h.widget(&source).is_some(), "unescaped source with real newlines");
+    click(&mut h, "agent_chat:tool:1:copy:source");
+    assert_eq!(copied_text(&h), Some(source));
+    for (key, expected) in [("arguments", serde_json::to_string_pretty(&args).unwrap()), ("result", output.into())] {
+        click(&mut h, &format!("agent_chat:tool:1:tab:{key}"));
+        h.frames(5);
+        click(&mut h, &format!("agent_chat:tool:1:copy:{key}"));
+        assert_eq!(copied_text(&h), Some(expected));
+    }
 }
 
 #[test]
@@ -8938,6 +8983,11 @@ fn tool_details_copy_complete_arguments_and_results() {
         let card = handle_at("agent_chat:tool:0").expect("tool card");
         click_at(&mut h, card, egui::PointerButton::Primary);
         h.frames(4);
+        let area = solidcraft_ui_registry::rect_of("agent_chat:conversation").unwrap();
+        let args = solidcraft_ui_registry::rect_of("agent_chat:tool:0:pane:arguments").unwrap();
+        let result = solidcraft_ui_registry::rect_of("agent_chat:tool:0:pane:result").unwrap();
+        assert!(args.height() + result.height() > area.height() * 0.6, "long previews use the transcript height");
+        assert!(args.bottom() < result.top());
         let undo = h.app.session.undo.len();
         for (field, expected) in [("arguments", &pretty), ("result", &output)] {
             let at = handle_at(&format!("agent_chat:tool:0:copy:{field}")).expect("each tool field has a Copy action");

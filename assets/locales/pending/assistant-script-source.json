@@ -1,0 +1,10 @@
+{
+  "en": {"ui.ai_tool_source": "Source"},
+  "ar": {"ui.ai_tool_source": "المصدر"},
+  "de": {"ui.ai_tool_source": "Quelltext"},
+  "he": {"ui.ai_tool_source": "קוד מקור"},
+  "ja": {"ui.ai_tool_source": "ソース"},
+  "ko": {"ui.ai_tool_source": "소스"},
+  "vi": {"ui.ai_tool_source": "Mã nguồn"},
+  "zh": {"ui.ai_tool_source": "源代码"}
+}

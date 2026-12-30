@@ -869,7 +869,7 @@ pub enum Incoming {
 }
 
 /// The longest text kept from one tool call's output.
-const MAX_OUTPUT: usize = 2000;
+pub(super) const MAX_OUTPUT: usize = 16 << 10;
 
 fn content_text(c: &Value) -> Option<String> {
     // A content block, or a tool call content item wrapping one (`{type: "content", content}`).
@@ -1581,7 +1581,7 @@ mod tests {
 
     #[test]
     fn long_tool_output_is_cut_on_a_character_boundary() {
-        let long = "é".repeat(3000);
+        let long = "é".repeat(MAX_OUTPUT);
         let u = json!({"sessionUpdate": "tool_call", "toolCallId": "t", "content": [{"type": "content", "content": {"type": "text", "text": long}}]});
         let Incoming::Tool { output: Some(o), .. } = update(&u, "s") else { panic!() };
         assert!(o.len() <= MAX_OUTPUT + 3 && o.ends_with('…'));

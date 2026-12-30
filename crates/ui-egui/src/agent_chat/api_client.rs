@@ -3143,7 +3143,13 @@ impl ToolOutput {
     }
 
     fn display_text(&self) -> String {
-        if self.text.is_empty() && !self.images.is_empty() { TOOL_IMAGE_FALLBACK_TEXT.to_string() } else { self.text.chars().take(2000).collect() }
+        if self.text.is_empty() && !self.images.is_empty() {
+            TOOL_IMAGE_FALLBACK_TEXT.to_string()
+        } else if self.text.len() > super::acp::MAX_OUTPUT {
+            format!("{}…", &self.text[..self.text.floor_char_boundary(super::acp::MAX_OUTPUT)])
+        } else {
+            self.text.clone()
+        }
     }
 }
 
