@@ -141,6 +141,8 @@ quote = { workspace = true }
 solidcraft-window-gpu = { workspace = true }
 arboard = { workspace = true, default-features = false, features = ["image-data"] }
 fontdb = { workspace = true }
+# Vendor logos in the desktop Assistant. The engine already uses this for SVG canvases.
+resvg = { workspace = true }
 # Waits for wgpu error scopes when a plugin background effect is built.
 pollster = { workspace = true }
 # Whether the Start page still holds the file at a path (MIT; already in the tree).

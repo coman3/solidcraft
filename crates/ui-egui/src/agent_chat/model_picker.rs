@@ -10,44 +10,18 @@ macro_rules! mark {
     };
 }
 
-/// Match model family before provider. A gateway can offer several unrelated families.
-/// Only the mark depends on this classification. IDs, display names and order come from the agent.
-fn mark_for(text: &str) -> Option<Icon> {
-    let text = compact_text(text, 128).to_ascii_lowercase();
-    let mut provider: Option<Icon> = None;
-    for token in text.split(|c: char| !c.is_ascii_alphanumeric()) {
-        let icon: Icon = match token {
-            "opus" => return Some(mark!("ai_gem", form_tab_ink)),
-            "haiku" => return Some(mark!("ai_leaf", sketch_ink)),
-            "sonnet" => return Some(mark!("ai_wave", selected_ink)),
-            "fable" => return Some(mark!("ai_book", surface_ink)),
-            "codex" => return Some(mark!("ai_terminal", selected_ink)),
-            "claude" | "anthropic" => mark!("ai_rays", surface_ink),
-            "gpt" | "chatgpt" | "openai" | "o1" | "o3" | "o4" => mark!("ai_aperture", sketch_ink),
-            "gemini" | "google" | "antigravity" => mark!("ai_spark", selected_ink),
-            "grok" | "xai" => mark!("ai_orbit", form_ink),
-            "mistral" | "vibe" | "codestral" | "devstral" => mark!("ai_peaks", surface_ink),
-            "copilot" => mark!("ai_goggles", form_tab_ink),
-            "opencode" => mark!("ai_brackets", form_ink),
-            "goose" => mark!("ai_wings", sketch_ink),
-            "deepseek" => mark!("ai_sail", selected_ink),
-            "meta" | "llama" | "ollama" => mark!("ai_loop", selected_ink),
-            "lmstudio" | "qwen" | "qwen2" | "qwen3" => mark!("ai_nodes", form_tab_ink),
-            _ => continue,
-        };
-        provider = Some(icon);
-    }
-    provider
+#[path = "logos.rs"]
+mod logos;
+use logos::Logo;
+
+fn agent_logo(agent: &agents::Entry) -> Option<Logo> {
+    Logo::identify(&agent.name).or_else(|| Logo::identify(&agent.id))
 }
 
 fn agent_icon(agent: &agents::Entry) -> Icon {
-    mark_for(&agent.name)
-        .or_else(|| mark_for(&agent.id))
+    agent_logo(agent)
+        .map(Logo::icon)
         .unwrap_or_else(|| if agent.kind.is_api() { mark!("ai_stack", selected_ink) } else { mark!("assistant", form_ink) })
-}
-
-fn model_icon(value: &str, label: &str, group: Option<&str>, fallback: Icon) -> Icon {
-    mark_for(label).or_else(|| mark_for(value)).or_else(|| group.and_then(mark_for)).unwrap_or(fallback)
 }
 
 fn effort(option: &acp::ConfigOption) -> bool {
@@ -126,7 +100,8 @@ pub(super) fn switcher(chat: &mut AgentChat, view: &PanelView, ui: &mut egui::Ui
     } else {
         (view.offline.model.as_str(), view.offline.name.as_str())
     };
-    let icon = model_icon(id, label, None, fallback);
+    let group = option.and_then(selected).and_then(|c| c.group.as_deref());
+    let icon = Logo::model(id, label, group).map_or(fallback, Logo::icon);
     let title = if label.is_empty() || id == "default" { agent_name } else { label };
     let detail = options(chat, view).iter().find(|o| effort(o)).map_or("", |o| config_value(o, selected(o)));
     let trigger = ui_kit::model_button(ui, title, detail, icon, chat.picker_open);
@@ -281,7 +256,10 @@ fn model_list(chat: &mut AgentChat, view: &PanelView, ui: &mut egui::Ui, fallbac
     let modern = active_option(chat);
     let filtered;
     let rows;
-    let choices: Vec<ui_kit::SearchChoice<'_>>;
+    let mut choices: Vec<ui_kit::SearchChoice<'_>>;
+    let provider = view.current.as_ref().and_then(agent_logo);
+    let row_icon =
+        |value: &str, label: &str, group: Option<&str>| Logo::model(value, label, group).filter(|logo| Some(*logo) != provider).map(Logo::icon);
     let mut open_group = None;
     let current;
     let offline = !chat.state().running() && chat.config_options.is_none();
@@ -295,7 +273,7 @@ fn model_list(chat: &mut AgentChat, view: &PanelView, ui: &mut egui::Ui, fallbac
                 label: &c.name,
                 tip: &c.description,
                 group: c.group.as_deref(),
-                icon: Some(model_icon(&c.value, &c.name, c.group.as_deref(), fallback)),
+                icon: row_icon(&c.value, &c.name, c.group.as_deref()),
                 ..Default::default()
             })
             .collect();
@@ -317,10 +295,17 @@ fn model_list(chat: &mut AgentChat, view: &PanelView, ui: &mut egui::Ui, fallbac
                 label: name,
                 tip,
                 group: group.as_deref(),
-                icon: Some(model_icon(&m.id, name, group.as_deref(), fallback)),
+                icon: row_icon(&m.id, name, group.as_deref()),
                 ..Default::default()
             })
             .collect();
+    }
+    // A single provider is already identified by the header and rail. In mixed
+    // catalogues, give each row its own mark and keep the names aligned.
+    if choices.iter().any(|c| c.icon.is_some()) {
+        for choice in &mut choices {
+            choice.icon.get_or_insert(fallback);
+        }
     }
     if choices.is_empty() && !custom && chat.models_note.is_none() {
         let label = if chat.active_model_probe.is_some() { tr!("ui.agent_chat_models_heading") } else { tr!("ui.agent_chat_choose_model") };

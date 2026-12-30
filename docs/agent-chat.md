@@ -126,7 +126,8 @@ allows. Hover over it for the full names.
 - The icons on the left switch agents. Hover over an icon for its name. Switching
   disconnects the previous agent, so finish or stop its turn first. The plus adds an
   agent, the plug opens the agent list and the gear opens AI preferences.
-- Choose a model in the list. Its icon and check mark identify the current selection.
+- Choose a model in the list. A check mark identifies the current selection.
+  When an agent offers several providers, the logos beside the models identify their families.
   The settings below the list include the options the agent offers, such as **Effort**,
   **Service tier**, **Ultracode** and **Mode**. Setting one leaves the menu open.
 - Before your first message the menu uses previously reported choices while loading
