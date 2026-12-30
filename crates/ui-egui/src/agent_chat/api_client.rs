@@ -1466,13 +1466,17 @@ impl Worker {
                 };
                 let shown = output.display_text();
                 self.emit(Event::Tool {
-                    id: tool_id,
+                    id: tool_id.clone(),
                     title: None,
                     kind: None,
                     status: Some(if output.failed { ToolStatus::Failed } else { ToolStatus::Completed }),
                     input: None,
                     output: Some(shown),
                 });
+                let pictures: Vec<_> = output.images.iter().filter_map(|img| super::backend::tool_picture(&img.data_base64)).collect();
+                if !pictures.is_empty() {
+                    self.emit(Event::ToolPictures { id: tool_id, pictures });
+                }
                 match self.cfg.protocol {
                     Protocol::OpenAi => self.history.push(openai_tool_message(&c.id, &output)),
                     Protocol::Anthropic => results.push(anthropic_tool_result(&c.id, &output)),

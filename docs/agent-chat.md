@@ -237,13 +237,20 @@ files with its own tools: it gets every file and folder by its path instead
   that doesn't take PDFs, such as some OpenAI-compatible servers, refuses the message.
 - A message with pictures or PDFs that the endpoint refuses before it answers is taken out of the
   conversation, so the next message doesn't send them again; send it again to retry.
-- Every file is named in the message. In the conversation the attached pictures show under it as
-  thumbnails (hold the pointer over one for a bigger preview, click it to open the viewer, where
-  the file's name is shown and ‹ › step through the message's pictures, together with the picture
-  of the view); the other files are listed by name. Pictures in any of the formats above are
-  decoded in the background, with a spinner until they are in. A photo stored turned by its EXIF
-  orientation is attached upright: its chip and size are the turned picture's, and it is sent as
-  upright pixels. A file that can't be attached says why.
+- Every file is named in the message. Hover over an image for a quick preview.
+  Click a thumbnail or a pasted image in the message box to open the gallery.
+  The selected image sits in the middle of the strip, with older images on the
+  left and newer ones on the right. Click a thumbnail or use the left and right
+  arrow keys to move between messages. The caption comes from the associated request.
+- Use the wheel or the **+** and **−** buttons to zoom, then drag to pan. Double-click
+  to switch between a closer view and the whole picture. **Fit** resets the view.
+  Press Esc or click outside the gallery to close it.
+- The gallery includes attached views and images returned directly with tool results.
+  It keeps up to 24 recent tool images within a 32 MiB total limit. Files shared by
+  path stay as references. The gallery does not open external paths or links.
+- Pictures decode in the background. A photo with an EXIF rotation appears upright
+  in its chip and goes to the agent as upright pixels. The chat explains why a
+  file could not be attached.
 
 Files stay with their message: one queued while the agent works keeps its files, and one sent
 again after a sign-in sends them again. When several queued messages go as one prompt, their

@@ -7484,9 +7484,85 @@ fn a_messages_pictures_open_in_a_viewer() {
     h.frames(3);
     assert!(h.app.agent_chat.gallery.is_none(), "Esc closes the viewer");
     // New chat closes it with the conversation.
-    h.app.agent_chat.gallery = Some(Gallery { pictures: vec![Picture::new(test_png([0, 0, 0, 255], 4), "")], at: 0 });
+    h.app.agent_chat.gallery = Gallery::open(&h.app.agent_chat, 0, 0);
     super::new_chat(&mut h.app);
     assert!(h.app.agent_chat.gallery.is_none());
+}
+
+#[test]
+fn gallery_centres_a_thread_image_and_resets_zoom_between_turns() {
+    use solidcraft_ui_registry::handle_at;
+    let mut h = narrow_chat();
+    let png = test_png([80, 130, 175, 255], 32);
+    let message = |text: &str| Item::User {
+        text: text.into(),
+        image: true,
+        pictures: vec![Picture::new(png.clone(), "pasted picture.png")],
+        files: Vec::new(),
+        context: Context::default(),
+        quotes: Vec::new(),
+    };
+    let chat = &mut h.app.agent_chat;
+    chat.push(message("Check the original plate"));
+    chat.on_event(Event::Tool {
+        id: "shot".into(),
+        title: Some("screenshot".into()),
+        kind: None,
+        status: Some(ToolStatus::Completed),
+        input: None,
+        output: None,
+    });
+    let update = json!({"jsonrpc":"2.0", "method":"session/update", "params":{"sessionId":"demo","update":{
+        "sessionUpdate":"tool_call_update", "toolCallId":"shot", "content":[
+            {"type":"content","content":{"type":"image","data":backend::base64(&png),"mimeType":"image/png"}},
+            {"type":"image","data":"not an image"},
+            {"type":"resource_link","uri":"file:///ignored.png"}
+        ]
+    }}});
+    let Some(acp::Incoming::Tool { id, pictures, .. }) = acp::parse(&update.to_string()) else { panic!() };
+    assert_eq!(pictures, [png.clone()]);
+    chat.on_event(Event::ToolPictures { id, pictures });
+    chat.push(message("Round the corners"));
+    chat.gallery = Gallery::open(chat, 2, 0);
+    let gallery = chat.gallery.as_ref().unwrap();
+    assert_eq!(gallery.at, 2);
+    assert_eq!(gallery.pictures.len(), 3);
+    assert_eq!(gallery.pictures[1].1, "Check the original plate");
+    assert_eq!(gallery.pictures[2].1, "Round the corners");
+    h.frames(5);
+    let click = |h: &mut crate::scenario::Harness, name: &str| {
+        let p = handle_at(name).unwrap();
+        h.call("ui.click", json!({"x":p.x,"y":p.y}));
+        h.frames(5);
+    };
+    click(&mut h, "agent_chat:gallery_zoom_in");
+    assert!(h.app.agent_chat.gallery.as_ref().unwrap().zoom > 1.0);
+    click(&mut h, "agent_chat:gallery_thumb:1");
+    h.frames(55);
+    let g = h.app.agent_chat.gallery.as_ref().unwrap();
+    assert_eq!(g.at, 1);
+    assert_eq!(g.zoom, 1.0);
+    let x = |index| handle_at(&format!("agent_chat:gallery_thumb:{index}")).unwrap().x;
+    assert!(x(0) < x(1) && x(1) < x(2));
+    assert!((x(1) - h.ctx.content_rect().center().x).abs() < 2.);
+    click(&mut h, "agent_chat:gallery_close");
+    assert!(h.app.agent_chat.gallery.is_none());
+    h.app.agent_chat.remove_item(1);
+    assert!(h.app.agent_chat.tool_pictures.is_empty());
+}
+
+#[test]
+fn draft_image_opens_without_removing_the_attachment() {
+    let mut h = narrow_chat();
+    h.app.agent_chat.picking = Some(false);
+    h.app.agent_chat.state = Some(State::Ready);
+    h.app.agent_chat.add_file(attach::picture("reference.png".into(), &test_png([80, 30, 30, 255], 12)).unwrap());
+    h.frames(4);
+    h.step(&json!({"click":{"handle":"agent_chat:file:0"}})).unwrap();
+    h.frames(4);
+    let chat = &h.app.agent_chat;
+    assert_eq!(chat.gallery.as_ref().unwrap().pictures[0].0.note, "reference.png");
+    assert_eq!(chat.attachments.len(), 1);
 }
 
 /// A message's picture is kept on exactly the message it was taken for: not an earlier one that

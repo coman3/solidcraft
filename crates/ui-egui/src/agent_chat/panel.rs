@@ -925,58 +925,11 @@ fn fit(size: egui::Vec2, max: egui::Vec2) -> egui::Vec2 {
     vec2((size.x * scale).max(1.0), (size.y * scale).max(1.0))
 }
 
-/// The viewer: a message's pictures over the app, one at a time with a counter, Previous and Next
-/// (also the arrow keys), closed with the button, Esc or a click outside.
 #[cfg(not(target_arch = "wasm32"))]
-fn gallery_window(chat: &mut AgentChat, ctx: &egui::Context) {
-    let Some(mut gallery) = chat.gallery.take() else { return };
-    let count = gallery.pictures.len();
-    gallery.at = gallery.at.min(count.saturating_sub(1));
-    let (left, right) =
-        ctx.input_mut(|i| (i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowLeft), i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowRight)));
-    let mut step: isize = if left { -1 } else { isize::from(right) };
-    let t = Tokens::get();
-    let max = ctx.content_rect().size() * vec2(0.8, 0.7);
-    let modal = ui_kit::Container::new(ctx, ui_kit::Surface::Window).modal(Id::unique("sc_agent_chat_gallery")).show(ctx, |ui| {
-        ui.set_max_width(max.x);
-        ui.horizontal(|ui| {
-            let prev = ui_kit::button(ui, tr!("ui.agent_chat_previous_picture"), ui_kit::Button::Enabled(count > 1));
-            solidcraft_ui_registry::publish_handle("agent_chat:gallery_prev", prev.rect.center());
-            let next = ui_kit::button(ui, tr!("ui.agent_chat_next_picture"), ui_kit::Button::Enabled(count > 1));
-            solidcraft_ui_registry::publish_handle("agent_chat:gallery_next", next.rect.center());
-            if prev.clicked() {
-                step = -1;
-            }
-            if next.clicked() {
-                step = 1;
-            }
-            ui.label(RichText::new(format!("{} / {}", gallery.at + 1, count)).color(t.text_dim));
-        });
-        if let Some(picture) = gallery.pictures.get(gallery.at) {
-            match picture.texture(ui.ctx()) {
-                Shown::Ready(texture) => {
-                    let resp = ui.add(egui::Image::new((texture.id(), fit(texture.resolution_vec2(), max))).corner_radius(t.radius_sm));
-                    solidcraft_ui_registry::publish_rect("agent_chat:gallery_picture", resp.rect);
-                }
-                Shown::Loading => {
-                    ui.add(egui::Spinner::new().size(t.space_24));
-                }
-                Shown::Failed => {
-                    ui.label(RichText::new(tr!("ui.agent_chat_view_attached")).color(t.text_dim));
-                }
-            }
-            if !picture.note.is_empty() {
-                ui.add(egui::Label::new(&picture.note).wrap());
-            }
-        }
-    });
-    if count > 0 && step != 0 {
-        gallery.at = (gallery.at as isize + step).rem_euclid(count as isize) as usize;
-    }
-    if !modal.should_close() {
-        chat.gallery = Some(gallery);
-    }
-}
+#[path = "gallery.rs"]
+mod gallery;
+#[cfg(not(target_arch = "wasm32"))]
+use gallery::gallery_window;
 
 /// While files are dragged over the window: if they would drop on the chat, say so over it.
 fn show_drop_hint(chat: &AgentChat, ctx: &egui::Context) {
@@ -3058,7 +3011,14 @@ fn block_signature(chat: &AgentChat, view: &PanelView, ctx: &egui::Context, rang
                     open.hash(&mut h);
                 }
             }
-            Item::Tool { title, kind, status, input, output, .. } => {
+            Item::Tool { id, title, kind, status, input, output } => {
+                if let Some(pictures) = chat.tool_pictures.get(id) {
+                    pictures.len().hash(&mut h);
+                    for picture in pictures {
+                        let texture = picture.decode.texture.get()?;
+                        texture.as_ref().map(egui::TextureHandle::resolution).hash(&mut h);
+                    }
+                }
                 2u8.hash(&mut h);
                 status.map(|s| s as u8).hash(&mut h);
                 if *status == Some(ToolStatus::InProgress) {
@@ -3160,6 +3120,14 @@ fn draw_conversation_block(
     if is_tool_run_item(&chat.items[n]) {
         let run = &chat.items[range.clone()];
         activity::group(ui, chat, range, units, now, busy);
+        for (offset, item) in run.iter().enumerate() {
+            if let Item::Tool { id, .. } = item
+                && let Some(pictures) = chat.tool_pictures.get(id)
+                && let Some(at) = picture_strip(ui, n + offset, pictures)
+            {
+                acc.open_gallery = Gallery::open(chat, n + offset, at);
+            }
+        }
         // The answer's time goes after the cards when they end it.
         for k in n..n + run.len() {
             took_line(ui, &chat.stamp(k));
@@ -3182,7 +3150,7 @@ fn draw_conversation_block(
                 }
                 if !pictures.is_empty() {
                     if let Some(at) = picture_strip(ui, n, pictures) {
-                        acc.open_gallery = Some(Gallery { pictures: pictures.clone(), at });
+                        acc.open_gallery = Gallery::open(chat, n, at);
                     }
                 } else if *image {
                     // Taken when the agent starts on the message: nothing to show yet.
@@ -4212,7 +4180,7 @@ fn attachment_chips(chat: &mut AgentChat, ui: &mut egui::Ui) {
     if chat.files() == 0 {
         return;
     }
-    let (mut remove, mut stop) = (None, None);
+    let (mut remove, mut stop, mut preview) = (None, None, None);
     // The files read, then those still being read (each takes its place once it is done).
     let read = chat.attachments.len();
     let indices: Vec<usize> = (0..chat.files()).collect();
@@ -4226,8 +4194,10 @@ fn attachment_chips(chat: &mut AgentChat, ui: &mut egui::Ui) {
             ui.horizontal(|ui| {
                 for &i in row {
                     if let Some(f) = chat.attachments.get(i) {
-                        if chip(ui, &mut chat.thumbs, f, i, w) {
-                            remove = Some(i);
+                        match chip(ui, &mut chat.thumbs, f, i, w) {
+                            Some(ChipAction::Remove) => remove = Some(i),
+                            Some(ChipAction::Preview) => preview = Some(i),
+                            None => {}
                         }
                     } else if let Some(l) = chat.loading.get(i - read)
                         && loading_chip(ui, &l.name, l.importing(), i - read, w)
@@ -4238,6 +4208,9 @@ fn attachment_chips(chat: &mut AgentChat, ui: &mut egui::Ui) {
             });
         }
     });
+    if let Some(i) = preview {
+        chat.gallery = Gallery::open(chat, chat.items.len(), i);
+    }
     if let Some(i) = remove
         && i < chat.attachments.len()
     {
@@ -4311,11 +4284,21 @@ fn loading_chip(ui: &mut egui::Ui, name: &str, importing: bool, i: usize, w: f32
     clicked
 }
 
-/// One file chip, `w` wide in all; true when its × was clicked.
 #[cfg(not(target_arch = "wasm32"))]
-fn chip(ui: &mut egui::Ui, thumbs: &mut std::collections::HashMap<u64, egui::TextureHandle>, f: &attach::Attachment, i: usize, w: f32) -> bool {
+enum ChipAction {
+    Remove,
+    Preview,
+}
+#[cfg(not(target_arch = "wasm32"))]
+fn chip(
+    ui: &mut egui::Ui,
+    thumbs: &mut std::collections::HashMap<u64, egui::TextureHandle>,
+    f: &attach::Attachment,
+    i: usize,
+    w: f32,
+) -> Option<ChipAction> {
     let t = Tokens::get();
-    let mut clicked = false;
+    let mut clicked = None;
     let r = crate::ui_kit::Container::show_backing(
         ui,
         egui::Frame::NONE
@@ -4374,10 +4357,19 @@ fn chip(ui: &mut egui::Ui, thumbs: &mut std::collections::HashMap<u64, egui::Tex
                 ui.painter().line_segment([c + vec2(-3.5, -3.5), c + vec2(3.5, 3.5)], s);
                 ui.painter().line_segment([c + vec2(-3.5, 3.5), c + vec2(3.5, -3.5)], s);
                 solidcraft_ui_registry::publish_handle(&format!("agent_chat:file_remove:{i}"), c);
-                clicked = x.backing_on_hover_text(remove_tip(f)).clicked();
+                if x.backing_on_hover_text(remove_tip(f)).clicked() {
+                    clicked = Some(ChipAction::Remove);
+                }
             });
         },
     );
+    if f.is_picture() {
+        let mut body = r.response.rect;
+        body.max.x -= t.space_24;
+        if ui.interact(body, r.response.id.with("preview"), Sense::click()).on_hover_cursor(egui::CursorIcon::ZoomIn).clicked() {
+            clicked = Some(ChipAction::Preview);
+        }
+    }
     solidcraft_ui_registry::publish_target(&format!("agent_chat:file:{i}"), r.response.rect);
     clicked
 }

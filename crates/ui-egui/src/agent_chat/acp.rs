@@ -815,6 +815,7 @@ pub enum Incoming {
         status: Option<ToolStatus>,
         input: Option<Value>,
         output: Option<String>,
+        pictures: Vec<Vec<u8>>,
         /// Which of Claude Code's own tools it is (`_meta.claudeCode.toolName`), when the Claude
         /// adapter says.
         claude_tool: Option<String>,
@@ -881,6 +882,22 @@ fn content_text(c: &Value) -> Option<String> {
         Some("terminal") => Some("[terminal]".into()),
         _ => None,
     }
+}
+
+fn tool_pictures(u: &Value) -> Vec<Vec<u8>> {
+    let Some(parts) = u.get("content").and_then(Value::as_array) else { return Vec::new() };
+    parts
+        .iter()
+        .take(16)
+        .filter_map(|part| {
+            let block = if part.get("type")?.as_str()? == "content" { part.get("content")? } else { part };
+            if block.get("type")?.as_str()? != "image" {
+                return None;
+            }
+            super::backend::tool_picture(block.get("data")?.as_str()?)
+        })
+        .take(4)
+        .collect()
 }
 
 fn tool_output(u: &Value) -> Option<String> {
@@ -968,6 +985,7 @@ fn update(u: &Value, session: &str) -> Incoming {
                 // ACP's `rawInput`: the arguments the tool was called with.
                 input: u.get("rawInput").filter(|v| v.is_object()).cloned(),
                 output: tool_output(u),
+                pictures: tool_pictures(u),
                 claude_tool: u.pointer("/_meta/claudeCode/toolName").and_then(Value::as_str).map(str::to_string),
             },
             None => Incoming::Ignored,
@@ -1540,6 +1558,7 @@ mod tests {
                 status: Some(ToolStatus::Completed),
                 input: None,
                 output: Some("ok".into()),
+                pictures: Vec::new(),
                 claude_tool: None,
             })
         );

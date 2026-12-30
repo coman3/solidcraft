@@ -273,11 +273,14 @@ pub struct QuotePill {
     pub full_text: String,
 }
 
-/// The viewer: the pictures of one message, and the one shown.
+/// A snapshot of the conversation when an image was opened.
 #[derive(Clone, Debug)]
 pub struct Gallery {
-    pictures: Vec<Picture>,
+    pictures: Vec<(Picture, String)>,
     at: usize,
+    zoom: f32,
+    pan: egui::Vec2,
+    center: f32,
 }
 
 /// The design at one moment, as the host hands it to the chat. The chat keeps it and compares it
@@ -774,7 +777,8 @@ pub struct AgentChat {
     /// added without one, which then show no time.
     pub(crate) times: Vec<times::Stamp>,
     pub input: String,
-    /// The viewer, open on one message's pictures.
+    /// Image blocks returned alongside a tool result, keyed like the matching tool update.
+    tool_pictures: HashMap<String, Vec<Picture>>,
     gallery: Option<Gallery>,
     state: Option<State>,
     agent: String,
@@ -1364,7 +1368,11 @@ impl AgentChat {
     fn push(&mut self, item: Item) {
         if self.items.len() >= MAX_ITEMS {
             let drop = MAX_ITEMS / 10;
-            self.items.drain(..drop);
+            for item in self.items.drain(..drop) {
+                if let Item::Tool { id, .. } = item {
+                    self.tool_pictures.remove(&id);
+                }
+            }
             self.evicted_items = self.evicted_items.saturating_add(drop as u64);
             self.chips_version += 1;
             self.times.drain(..self.times.len().min(drop));
@@ -1377,7 +1385,9 @@ impl AgentChat {
     /// Take the item at `at` out of the conversation, with its time.
     fn remove_item(&mut self, at: usize) {
         if at < self.items.len() {
-            self.items.remove(at);
+            if let Item::Tool { id, .. } = self.items.remove(at) {
+                self.tool_pictures.remove(&id);
+            }
             #[cfg(not(target_arch = "wasm32"))]
             self.transcript_cache.invalidate_from(self.evicted_items + at as u64);
         }
@@ -1655,6 +1665,32 @@ impl AgentChat {
                     let _ = (idx, payload_changed);
                 } else {
                     self.push(Item::Tool { id, title: title.unwrap_or_default(), kind: kind.unwrap_or_default(), status, input, output });
+                }
+            }
+            Event::ToolPictures { id, pictures } => {
+                if let Some(index) = self.items.iter().rposition(|item| matches!(item, Item::Tool { id: key, .. } if key == &id)) {
+                    // Tool calls can arrive without user input. Bound retained data and textures
+                    // separately from the user's attachments, dropping the oldest tool images first.
+                    self.tool_pictures.remove(&id);
+                    let mut count = self.tool_pictures.values().map(Vec::len).sum::<usize>() + pictures.len();
+                    let mut bytes =
+                        self.tool_pictures.values().flatten().map(|p| p.bytes.len()).sum::<usize>() + pictures.iter().map(Vec::len).sum::<usize>();
+                    for item in &self.items {
+                        if count <= 24 && bytes <= 32 << 20 {
+                            break;
+                        }
+                        if let Item::Tool { id, .. } = item
+                            && let Some(old) = self.tool_pictures.remove(id)
+                        {
+                            count -= old.len();
+                            bytes -= old.iter().map(|p| p.bytes.len()).sum::<usize>();
+                        }
+                    }
+                    self.tool_pictures.insert(id, pictures.into_iter().map(|bytes| Picture::new(bytes, "")).collect());
+                    #[cfg(not(target_arch = "wasm32"))]
+                    self.transcript_cache.bump_tool_payload(self.evicted_items + index as u64);
+                    #[cfg(target_arch = "wasm32")]
+                    let _ = index;
                 }
             }
             Event::Plan(entries) => {
@@ -3614,6 +3650,7 @@ pub fn new_chat(app: &mut SolveApp) {
         chat.export_tools = None;
     }
     chat.items.clear();
+    chat.tool_pictures.clear();
     chat.reset_scroll();
     chat.evicted_items = 0;
     chat.model_changes_shown = None;

@@ -105,6 +105,11 @@ pub enum Event {
         input: Option<Value>,
         output: Option<String>,
     },
+    /// Inline image blocks returned by an agent. File paths and URLs are never resolved.
+    ToolPictures {
+        id: String,
+        pictures: Vec<Vec<u8>>,
+    },
     /// Its plan, replaced whole: each entry with its status.
     Plan(Vec<(String, String)>),
     /// It asks before running something of its own; answered with [`ChatBackend::answer_permission`].
@@ -324,6 +329,21 @@ pub fn content_blocks(parts: &[PromptPart]) -> Vec<Value> {
             }
         })
         .collect()
+}
+
+/// Both backends accept only bounded, inline raster images for tool previews. Check
+/// dimensions before a thumbnail can schedule an image decode on a worker.
+pub(super) fn tool_picture(data: &str) -> Option<Vec<u8>> {
+    if data.len() > super::MAX_PICTURE_BYTES.div_ceil(3) * 4 {
+        return None;
+    }
+    let bytes = solidcraft_engine::doc::canvas::base64_decode(data)?;
+    if bytes.len() > super::MAX_PICTURE_BYTES {
+        return None;
+    }
+    let reader = image::ImageReader::new(std::io::Cursor::new(&bytes)).with_guessed_format().ok()?;
+    let (width, height) = reader.into_dimensions().ok()?;
+    (width.max(height) <= 4096 && width.checked_mul(height)? <= 4_194_304).then_some(bytes)
 }
 
 #[cfg(test)]
